@@ -1,6 +1,6 @@
 # Sigil
 
-**Sigil** is a League of Legends account manager for Windows: your logins in one place, rank / W-L / level for every account, a live match view with pro player detection, a stream tracker with OBS overlays, and a customisable look.
+**Sigil** is a League of Legends account manager and tracker for Windows: your logins in one place, rank / W-L / level for every account, a live match view with pro player detection, a stream tracker with OBS overlays, and a customisable look.
 
 ## Download (Windows)
 

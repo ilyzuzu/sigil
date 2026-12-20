@@ -1,0 +1,13 @@
+Original (2013–2018) ranked badges.
+
+The League of Legends client's post-game tier badges from patch 8.1
+(plugins/rcp-fe-lol-postgame/global/default/images, via CommunityDragon).
+<tier>_<n>.webp is division n (1 = I … 4 = IV; the center gem changes with
+the division). Master and Challenger have one image each.
+
+Iron, Emerald and Grandmaster didn't exist in that era, so they are recolored
+from their neighbors: Iron = Bronze drained to grey, Emerald = Platinum
+shifted greener, Grandmaster = Master shifted red.
+
+The tools that made these are in the project's emblems-classic-tools folder.
+League of Legends art © Riot Games.

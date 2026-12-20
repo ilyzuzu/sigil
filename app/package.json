@@ -1,0 +1,105 @@
+{
+  "name": "league-account-manager",
+  "version": "0.6.2",
+  "description": "Sigil: manage League of Legends logins and view rank, W/L, level and icon via the Riot API",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "resedit": "^2.0.3"
+  },
+  "build": {
+    "appId": "local.league-account-manager",
+    "productName": "Sigil",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sigil",
+      "artifactName": "Sigil-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Sigil-Portable-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "artifactName": "Sigil-${version}.${ext}"
+    },
+    "afterPack": "build/after-pack.js",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ilyzuzu",
+        "repo": "sigil",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "license": "MIT",
+  "author": "Sigil",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

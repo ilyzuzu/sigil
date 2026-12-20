@@ -1,0 +1,11 @@
+Classic (2019–2022) ranked crests.
+
+Rendered from the League of Legends client's own ranked crest art
+(plugins/rcp-be-lol-game-data/.../leagueclient/rankedcrests, patch 12.1,
+via CommunityDragon) at the frame where the helmet shows, without the
+voice-chat glow. <tier>_<n>.webp is division n (1 = I … 4 = IV); apex tiers
+have one image. Emerald never had a classic crest (it arrived in 2024), so
+emerald_*.webp is the Platinum crest shifted to green.
+
+The tools that made these are in the project's emblems-classic-tools folder.
+League of Legends art © Riot Games.

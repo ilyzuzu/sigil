@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' lam-emblem: https://ddragon.leagueoflegends.com https://raw.communitydragon.org lam-bg: data:; media-src 'self' lam-bg:; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Sigil</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="bgImage" class="bg-image"></div>
+  <video id="bgVideo" class="bg-image bg-video hidden" muted autoplay playsinline disablepictureinpicture></video>
+  <div id="bgDim" class="bg-dim"></div>
+  <header class="topbar">
+    <div class="brand"><img class="brand-icon" src="sigil-icon.png" alt=""><span class="brand-name">Sigil</span><span class="brand-version" id="brandVersion"></span></div>
+    <div class="summary" id="summary"></div>
+    <div class="actions">
+      <input id="search" type="search" placeholder="Filter accounts…">
+      <button id="refreshAll" class="btn">Refresh all</button>
+      <button id="addBtn" class="btn primary">+ Add account</button>
+      <button id="appearanceBtn" class="btn ghost" title="Appearance">🎨</button>
+      <button id="settingsBtn" class="btn ghost" title="Settings">⚙</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+  <div id="updateBar" class="update-bar hidden"><span id="updateText"></span><span class="grow"></span><button class="btn small primary" id="updateBtn">What’s new</button></div>
+
+  <main id="grid" class="grid"></main>
+  <div id="empty" class="empty hidden">
+    <h2>No accounts yet</h2>
+    <p>Add your first account to see its rank, level and win/loss.</p>
+    <button class="btn primary" id="emptyAdd">+ Add account</button>
+  </div>
+
+  <!-- Account form -->
+  <dialog id="accountDialog">
+    <form id="accountForm" method="dialog">
+      <h3 id="accountDialogTitle">Add account</h3>
+      <input type="hidden" name="id">
+      <label>Label <input name="label" placeholder="Main, Smurf, Duo acc…"></label>
+      <div class="row">
+        <label class="grow">Riot ID <input name="gameName" placeholder="Game name" required></label>
+        <label class="tag">Tag <input name="tagLine" placeholder="EUW" required></label>
+      </div>
+      <label>Region <select name="platform" id="platformSelect"></select></label>
+      <fieldset>
+        <legend>Login (encrypted with your OS keychain)</legend>
+        <label>Username <input name="username" autocomplete="off"></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" placeholder=""></label>
+      </fieldset>
+      <label>Notes <textarea name="notes" rows="2"></textarea></label>
+      <p class="error" id="accountError"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger hidden" id="deleteAccount">Delete</button>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="settingsDialog">
+    <form id="settingsForm" method="dialog">
+      <div class="dialog-head">
+        <h3>Settings</h3>
+        <button type="button" class="btn ghost small dialog-x" id="closeSettings" title="Close" aria-label="Close settings">✕</button>
+      </div>
+      <fieldset class="conn" id="connSection">
+        <legend>Riot API connection</legend>
+        <label class="radio" id="builtinOption"><input type="radio" name="apiMode" value="builtin"> Built-in key <span class="muted">(ready to go, nothing to set up)</span></label>
+        <label class="radio"><input type="radio" name="apiMode" value="server"> My key server <span class="muted">(the key stays on your server)</span></label>
+        <div class="conn-server">
+          <label>Server address <input name="serverUrl" placeholder="http://123.45.67.89:25565" autocomplete="off" spellcheck="false"></label>
+          <label>Access code <input name="serverCode" type="password" autocomplete="off"></label>
+          <div class="btn-row"><button type="button" class="btn small" id="testServer">Test connection</button><span class="hint" id="serverHint"></span></div>
+        </div>
+        <label class="radio"><input type="radio" name="apiMode" value="key"> My own Riot API key</label>
+        <div class="conn-key">
+          <label>Riot API key <input name="apiKey" type="password" placeholder="RGAPI-…" autocomplete="off"></label>
+          <p class="hint" id="apiKeyHint"></p>
+          <p class="hint">Get a key at <a href="https://developer.riotgames.com" target="_blank">developer.riotgames.com</a>. Development keys expire every 24 hours; a Personal API key does not.</p>
+        </div>
+      </fieldset>
+      <label>Default region <select name="defaultRegion" id="defaultRegionSelect"></select></label>
+      <label>Recent matches to load per account (0–20)
+        <input name="matchCount" type="number" min="0" max="20">
+      </label>
+      <p class="hint">Each match costs one API call the first time (they're cached after), and Riot allows 100 calls per 2 minutes.</p>
+      <label>Rank emblem style
+        <select name="emblemStyle" id="emblemStyleSelect">
+          <option value="new">Current (2023 onward)</option>
+          <option value="old">Classic (2019–2022)</option>
+          <option value="legacy">Original (2013–2018)</option>
+        </select>
+      </label>
+      <div class="emblem-preview" id="emblemPreview"></div>
+      <p class="hint" id="emblemStatus"></p>
+      <div id="emblemPackControls">
+        <div class="btn-row">
+          <button type="button" class="btn small" id="downloadEmblems">Download now</button>
+          <button type="button" class="btn small" id="importEmblems">Import zip…</button>
+        </div>
+        <p class="hint">Riot’s official pack is also at <a href="https://developer.riotgames.com/docs/lol" target="_blank">developer.riotgames.com/docs/lol</a> under “Ranked Emblems”, if you’d rather download it yourself.</p>
+      </div>
+      <fieldset class="queue-picks">
+        <legend>Ranked queues on cards</legend>
+        <label class="check"><input type="checkbox" name="shownQueue" value="RANKED_SOLO_5x5"> Solo/Duo</label>
+        <label class="check"><input type="checkbox" name="shownQueue" value="RANKED_FLEX_SR"> Flex</label>
+        <label class="check"><input type="checkbox" name="shownQueue" value="RANKED_5S"> 5s</label>
+      </fieldset>
+      <p class="hint">With one queue picked, its rank gets the full card width and a bigger emblem.</p>
+      <label class="check"><input type="checkbox" name="showApexCutoff"> Show LP cutoff on Master+ accounts</label>
+      <p class="hint">Adds a progress bar to Master, Grandmaster and Challenger ranks showing the LP needed for the next tier in that region. Uses 3 API calls per region and queue, at most every 30 minutes.</p>
+      <fieldset class="app-updates">
+        <legend>App updates</legend>
+        <div class="btn-row"><span id="appVersion"></span><span class="grow"></span><button type="button" class="btn small" id="checkUpdates">Check for updates</button></div>
+        <p class="hint" id="checkUpdatesHint"></p>
+      </fieldset>
+      <p class="hint" id="encryptionHint"></p>
+      <div class="dialog-actions">
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+      <footer class="settings-footer">
+        <div class="socials" id="socials"></div>
+        <div class="made-by"><img class="made-by-icon" src="sigil-icon.png" alt=""><span class="made-by-text">made by</span><span class="made-by-name">zuzu</span></div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Asked when Settings is closed with changes that weren't saved -->
+  <dialog id="unsavedDialog" class="unsaved-dialog">
+    <div class="unsaved-body">
+      <h3>Unsaved settings</h3>
+      <p>You changed some settings without saving. Do you want to apply them?</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" id="unsavedKeep">Keep editing</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" id="unsavedDiscard">Discard</button>
+        <button type="button" class="btn primary" id="unsavedApply">Apply</button>
+      </div>
+    </div>
+  </dialog>
+
+ <!-- Appearance panel: a side drawer so changes preview live -->
+  <aside id="appearancePanel" class="drawer hidden">
+    <div class="drawer-head">
+      <h3>Appearance</h3>
+      <button class="btn ghost small" id="closeAppearance" title="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <section>
+        <h4>Theme presets</h4>
+        <div id="presets" class="presets"></div>
+      </section>
+      <section>
+        <h4>Background</h4>
+        <div id="bgPreview" class="bg-preview"><video id="bgPreviewVideo" class="hidden" muted autoplay loop playsinline disablepictureinpicture></video><span>No image</span></div>
+        <div class="btn-row">
+          <button class="btn small primary" id="pickBg">Upload image or video…</button>
+          <button class="btn small" id="clearBg">Remove</button>
+        </div>
+        <label>Fit
+          <select data-path="background.fit">
+            <option value="cover">Fill (crop)</option>
+            <option value="contain">Fit (no crop)</option>
+            <option value="stretch">Stretch</option>
+            <option value="tile">Tile</option>
+          </select>
+        </label>
+        <label>Darken <output data-for="background.dim"></output><input type="range" min="0" max="95" data-path="background.dim" data-unit="%"></label>
+        <label>Blur <output data-for="background.blur"></output><input type="range" min="0" max="30" data-path="background.blur" data-unit="px"></label>
+        <label class="toggle-row hidden" id="bgLoopRow">Loop video <input type="checkbox" data-path="background.loop"></label>
+        <p class="hint">PNG, JPG, GIF, WEBP, MP4 or WEBM. GIFs and videos play silently.</p>
+      </section>
+      <section>
+        <h4>Colors</h4>
+        <div id="colorList" class="color-list"></div>
+      </section>
+      <section>
+        <h4>Cards & layout</h4>
+        <label>Card opacity <output data-for="cardOpacity"></output><input type="range" min="20" max="100" data-path="cardOpacity" data-unit="%"></label>
+        <label>Card glass blur <output data-for="cardBlur"></output><input type="range" min="0" max="30" data-path="cardBlur" data-unit="px"></label>
+        <label>Details
+          <select data-path="finish">
+            <option value="chrome">Chrome (metallic buttons, borders, titles)</option>
+            <option value="flat">Flat</option>
+          </select>
+        </label>
+        <label>Corner roundness <output data-for="radius"></output><input type="range" min="0" max="24" data-path="radius" data-unit="px"></label>
+        <label>Card width <output data-for="cardWidth"></output><input type="range" min="280" max="520" step="10" data-path="cardWidth" data-unit="px"></label>
+        <label>UI scale <output data-for="fontScale"></output><input type="range" min="80" max="130" step="5" data-path="fontScale" data-unit="%"></label>
+      </section>
+      <section class="btn-row">
+        <button class="btn small" id="exportTheme">Export theme</button>
+        <button class="btn small" id="importTheme">Import theme</button>
+        <span class="grow"></span>
+        <button class="btn small danger" id="resetTheme">Reset</button>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Live match -->
+  <dialog id="liveDialog" class="live-dialog">
+    <div class="live-head">
+      <div>
+        <h3 id="liveTitle">Live match</h3>
+        <div class="live-sub" id="liveSub"></div>
+      </div>
+      <span class="grow"></span>
+      <button type="button" class="btn small" id="liveRefresh">↻ Refresh</button>
+      <button type="button" class="btn small ghost" data-close title="Close">✕</button>
+    </div>
+    <div id="liveBody" class="live-body"></div>
+  </dialog>
+
+  <!-- What's new (update available) -->
+  <dialog id="updateDialog" class="update-dialog">
+    <form method="dialog">
+      <h3 id="updateTitle">What’s new</h3>
+      <div class="update-sub" id="updateSub"></div>
+      <ul class="update-notes" id="updateNotes"></ul>
+      <p class="update-hint" id="updateHint"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" id="updateSkip">Skip this version</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" id="updateLater">Remind me later</button>
+        <button type="button" class="btn primary" id="updateNow" autofocus>Update</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="socials.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

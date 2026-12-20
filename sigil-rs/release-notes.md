@@ -1,0 +1,3 @@
+- Verify for the stream tracker now goes through Sigil’s server: it checks the Ancient Golem icon with Riot and signs the result, so tracking can’t be switched on by editing Sigil’s files.
+- Accounts verified in 0.6.1 need to verify once more: put the Ancient Golem icon on, click Verify, then change back.
+- Sigil-Rust is now the Sigil that gets new features. The old version moves people here with one click, accounts and passwords included.

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' https://ddragon.leagueoflegends.com https://raw.communitydragon.org data:; frame-src http://127.0.0.1:*; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Stream tracker · Sigil</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="tracker.css">
+</head>
+<body class="tracker-page">
+  <header class="topbar t-top">
+    <div class="t-avatar"><img id="tIcon" alt="" hidden></div>
+    <div class="t-names">
+      <div class="t-title"><span id="tTitle">Stream tracker</span> <span class="t-kicker">Stream tracker</span> <span class="t-badge" id="tVerified" title="You showed that this account is yours" hidden>✓ Verified</span></div>
+      <div class="t-sub" id="tSub"></div>
+    </div>
+    <div class="grow"></div>
+    <div class="seg" id="tQueue" role="group" aria-label="Ranked queue">
+      <button type="button" data-v="solo">Solo/Duo</button><button type="button" data-v="flex">Flex</button>
+    </div>
+    <label class="t-switch" title="Track this account's ranked games and feed its OBS overlay">
+      <input type="checkbox" id="tOn"><span class="t-knob"></span><span id="tOnText">Tracking off</span>
+    </label>
+  </header>
+
+  <div class="t-status" id="tStatus"><i></i><span>Loading…</span></div>
+
+  <section class="t-verify" id="tVerify" aria-labelledby="tVerifyTitle" hidden>
+    <img class="t-verify-icon" id="tVerifyIcon" alt="Ancient Golem icon" width="64" height="64">
+    <div class="t-verify-text">
+      <h3 id="tVerifyTitle">Verify that this account is yours</h3>
+      <p id="tVerifyText">Before you can turn tracking on, put the <b>Ancient Golem</b> icon on <b id="tVerifyName">this account</b> in the League client (every account has it), then click Verify. You only do this once, and you can change back to any icon right after.</p>
+      <div class="t-verify-msg" id="tVerifyMsg" aria-live="polite"></div>
+    </div>
+    <button type="button" class="btn primary" id="tVerifyBtn">Verify</button>
+  </section>
+
+  <main class="t-main">
+    <section class="t-left">
+      <div class="t-preview" id="tPreview">
+        <div class="t-frame" id="tFrameBox"><iframe id="tFrame" title="Overlay preview" scrolling="no"></iframe></div>
+        <span class="t-size" id="tSize"></span>
+      </div>
+
+      <div class="t-linkrow">
+        <input id="tLink" readonly spellcheck="false" aria-label="OBS link">
+        <button type="button" class="btn primary" id="tCopy">Copy link</button>
+        <button type="button" class="btn" id="tOpen" title="Open the overlay in your browser">Open</button>
+      </div>
+      <div class="t-obs" id="tObs"></div>
+
+      <div class="t-panel t-session">
+        <div class="t-session-head">
+          <span class="t-label" id="tSessLabel">Today</span>
+          <span class="t-since" id="tSince"></span>
+          <span class="grow"></span>
+          <button type="button" class="btn small" id="tReset" title="Start the session again from 0">Reset session</button>
+          <button type="button" class="btn small ghost" id="tNewLink" title="Makes a new link for this overlay. The old link stops working.">New link</button>
+        </div>
+        <div class="t-session-row">
+          <span class="t-delta" id="tDelta">±0 LP</span>
+          <span class="t-wl" id="tWL"><b class="w">0W</b> <b class="l">0L</b></span>
+          <span class="grow"></span>
+          <span class="t-rank" id="tRank"></span>
+        </div>
+        <div class="t-games-head"><span>Recent ranked games</span><span id="tGamesNote"></span></div>
+        <div class="t-games" id="tGames"></div>
+      </div>
+    </section>
+
+    <section class="t-right">
+      <div class="t-panel">
+        <h3>Overlay style</h3>
+        <div class="t-fields">
+          <div class="t-field full"><span class="t-lbl">Layout</span>
+            <div class="seg" id="tLayout"><button type="button" data-v="card">Card</button><button type="button" data-v="profile">Profile</button><button type="button" data-v="bar">Bar</button></div>
+          </div>
+          <div class="t-field"><label>Recent games <output data-out="games"></output></label><input type="range" min="0" max="10" step="1" data-k="games"></div>
+          <div class="t-field"><label>Size <output data-out="scale"></output></label><input type="range" min="0.5" max="2" step="0.05" data-k="scale"></div>
+          <div class="t-field"><label>Accent color &amp; session label</label>
+            <div class="t-colorrow"><input type="color" data-k="accent" aria-label="Accent color"><input type="text" data-k="sessionLabel" maxlength="24" placeholder="Today" aria-label="Session label"></div>
+          </div>
+          <div class="t-field"><label>Background <output data-out="panelOpacity"></output></label>
+            <div class="t-colorrow"><input type="color" data-k="panel" aria-label="Background color"><input type="range" min="0" max="1" step="0.01" data-k="panelOpacity" aria-label="Background opacity"></div>
+          </div>
+          <div class="t-field full"><label>Corner radius <output data-out="radius"></output></label><input type="range" min="0" max="40" step="1" data-k="radius"></div>
+          <div class="t-field full"><span class="t-lbl">Show</span><div class="t-toggles" id="tToggles"></div></div>
+        </div>
+        <div class="t-preset-row">
+          <button type="button" class="btn small ghost" id="tDefaults" title="Put the style back to the default look">Default style</button>
+        </div>
+      </div>
+
+      <p class="t-foot">The overlay works while Sigil is open. Sigil checks your rank every minute, and the session starts again from 0 when Sigil has been closed (or tracking off) for 8 hours. LP per game shows for games that finish while Sigil is tracking; older games show W or L. Rank emblems and borders come with Sigil; champion and profile icons load from CommunityDragon, so OBS needs internet.</p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="tracker.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+node_modules/
+# secrets: never commit or share these
+config.json
+verify-key.pem

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+gen/
+*.log
+# secrets: never commit these
+app/src/builtin-key.local.js
+sigil-rs/builtin-key.txt
+key-server/config.json
+key-server/verify-key.pem
+*.pem

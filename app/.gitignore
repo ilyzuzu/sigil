@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.log
+# your Riot API key (see scripts/set-key.js)
+src/builtin-key.local.js

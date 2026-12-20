@@ -1,0 +1,52 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const call = (ch, ...args) => ipcRenderer.invoke(ch, ...args);
+
+contextBridge.exposeInMainWorld('api', {
+  meta: () => call('meta:get'),
+  getSettings: () => call('settings:get'),
+  updateSettings: (patch) => call('settings:update', patch),
+  setApiKey: (key) => call('settings:setApiKey', key),
+  setServerCode: (code) => call('settings:setServerCode', code),
+  testServer: () => call('settings:testServer'),
+  staticData: () => call('static:get'),
+  getAppearance: () => call('appearance:get'),
+  updateAppearance: (patch) => call('appearance:update', patch),
+  resetAppearance: () => call('appearance:reset'),
+  pickBackground: () => call('appearance:pickBackground'),
+  clearBackground: () => call('appearance:clearBackground'),
+  exportTheme: () => call('appearance:export'),
+  importTheme: () => call('appearance:import'),
+  emblemUrl: (tier) => `lam-emblem://${tier.toLowerCase()}`,
+  emblemStatus: () => call('emblems:status'),
+  downloadEmblems: () => call('emblems:download'),
+  importEmblems: () => call('emblems:import'),
+  listAccounts: () => call('accounts:list'),
+  saveAccount: (input) => call('accounts:save', input),
+  deleteAccount: (id) => call('accounts:delete', id),
+  reorderAccounts: (ids) => call('accounts:reorder', ids),
+  refreshAccount: (id) => call('accounts:refresh', id),
+  liveGame: (id) => call('accounts:live', id),
+  apexCutoffs: (platform, queue) => call('ladder:cutoffs', platform, queue),
+  copy: (id, field) => call('accounts:copy', id, field),
+  updateStatus: () => call('update:status'),
+  installUpdate: () => call('update:install'),
+  openReleases: () => call('update:openReleases'),
+  skipUpdate: (version) => call('update:skip', version),
+  checkUpdates: () => call('update:check'),
+  onUpdateStatus: (fn) => ipcRenderer.on('update:status', (_e, st) => fn(st)),
+  // Stream tracker (LP tracker and OBS overlay)
+  openTracker: (id) => call('tracker:open', id),
+  tracker: (id) => call('tracker:get', id),
+  updateTracker: (id, patch) => call('tracker:update', id, patch),
+  verifyTracker: (id) => call('tracker:verify', id),
+  resetTrackerSession: (id) => call('tracker:reset', id),
+  newTrackerLink: (id) => call('tracker:newLink', id),
+  copyTrackerLink: (id) => call('tracker:copyLink', id),
+  openTrackerLink: (id) => call('tracker:openLink', id),
+  onTrackerChange: (fn) => ipcRenderer.on('tracker:changed', (_e, id, kind) => fn(id, kind)),
+  // Moving to Sigil-Rust (this version's last update)
+  switchStatus: () => call('switch:status'),
+  switchToRust: () => call('switch:go'),
+});

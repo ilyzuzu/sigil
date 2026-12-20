@@ -1,0 +1,9 @@
+{
+  "name": "lam-key-server",
+  "version": "1.4.0",
+  "description": "Keeps your Riot API key on a server for League Account Manager",
+  "main": "index.js",
+  "scripts": { "start": "node index.js", "test": "node --test test/*.test.js" },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}

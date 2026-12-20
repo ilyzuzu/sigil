@@ -1,0 +1,3 @@
+- Sigil is moving to Sigil-Rust: the same Sigil, smaller and faster. Click “Switch to Sigil-Rust” at the top of the window. Your accounts, saved passwords, theme and tracker come along.
+- The stream tracker is in Sigil-Rust now, where Sigil’s server checks the Verify step. This version points there instead.
+- This is the last update for this version. Once you’ve switched, you can remove it.

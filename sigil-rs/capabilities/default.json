@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The app's own command only (main window and the stream tracker windows)",
+  "windows": ["main", "tracker-*"],
+  "permissions": ["core:default"]
+}

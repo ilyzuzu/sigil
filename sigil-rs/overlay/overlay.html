@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigil stream tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /*
+   * Sigil's stream tracker overlay (an OBS Browser source). Its look is set in
+   * Sigil's tracker window and read with the data, so the link never changes.
+   * Optional URL extras: ?scale=1.2 (overrides the size), ?align=right.
+   */
+  :root {
+    --accent: #7cf0c5;
+    --tier: #c8d2dc;
+    --win: #3ddc97;
+    --loss: #ff5d73;
+    --remake: #8a93a3;
+    --text: #f3f6fa;
+    --muted: #9aa5b5;
+    --panel: rgba(12, 15, 22, 0.82);
+    --panel-edge: rgba(255, 255, 255, 0.08);
+    --scale: 1;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; overflow: hidden; }
+  body {
+    font-family: "Outfit", "Segoe UI", system-ui, sans-serif;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    padding: 12px;
+  }
+  #root { transform: scale(var(--scale)); transform-origin: top left; display: inline-block; }
+  body.align-right #root { transform-origin: top right; float: right; }
+
+  .card {
+    position: relative;
+    width: 440px;
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    backdrop-filter: blur(8px);
+  }
+  body.no-bg .card { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; }
+  body.no-bg .card, body.no-bg .bar { text-shadow: 0 2px 6px rgba(0,0,0,0.8); }
+
+  /* Tier-colored glow in the corner */
+  .card::before {
+    content: "";
+    position: absolute;
+    inset: -40% auto auto -20%;
+    width: 320px; height: 320px;
+    background: radial-gradient(circle, color-mix(in srgb, var(--tier) 30%, transparent) 0%, transparent 65%);
+    pointer-events: none;
+  }
+  body.no-bg .card::before { display: none; }
+
+  .top { position: relative; display: flex; gap: 14px; align-items: center; padding: 16px 18px 12px 12px; }
+
+  .emblem { position: relative; width: 108px; height: 86px; flex: none; }
+  .emblem svg { width: 100%; height: 100%; }
+  .emb-float, .emb-img, .emb-shine { position: absolute; inset: 0; }
+  .emb-img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 8px rgba(0,0,0,.55)) drop-shadow(0 0 4px color-mix(in srgb, var(--tc) 50%, transparent)); }
+  .emb-shine, .shine { pointer-events: none;
+    background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.75) 48%, rgba(255,255,255,.95) 50%, rgba(255,255,255,.75) 52%, transparent 62%) no-repeat;
+    background-size: 300% 100%; background-position: 150% 0;
+    -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+    mix-blend-mode: screen; opacity: .0; }
+
+  /* ---- Emblem and border animations. Every animated element gets a negative delay
+     (set per render) so animations keep running smoothly when the data refreshes. ---- */
+  .fx .emb-float { animation: float 4.2s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .fx .emb-img { animation: glow 3.2s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .fx .emb-shine, .fx .shine { animation: shine 5.5s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .fx.lv3 .emb-shine, .fx.lv3 .shine { animation-duration: 4.2s; }
+  .fx.lv4 .emb-shine, .fx.lv4 .shine { animation-duration: 3.4s; }
+  .spark { position: absolute; bottom: 18%; width: var(--sz); height: var(--sz); border-radius: 50%; background: #fff; opacity: 0; pointer-events: none;
+    box-shadow: 0 0 6px 2px var(--tc), 0 0 2px 1px #fff; animation: spark var(--du) linear infinite; animation-delay: calc(var(--t, 0ms) + var(--d)); }
+  .rays { position: absolute; pointer-events: none; border-radius: 50%; opacity: .5;
+    background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--tc) 70%, #fff 0%) 0deg 6deg, transparent 6deg 30deg);
+    -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 68%); mask-image: radial-gradient(circle, #000 18%, transparent 68%);
+    animation: spin 26s linear infinite; animation-delay: var(--t, 0ms); }
+  body.still .fx *, body.still .fx { animation: none !important; }
+  body.still .spark, body.still .rays, body.still .emb-shine, body.still .shine { display: none; }
+  @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  @keyframes glow {
+    0%, 100% { filter: drop-shadow(0 3px 8px rgba(0,0,0,.55)) drop-shadow(0 0 3px color-mix(in srgb, var(--tc) 45%, transparent)); }
+    50% { filter: drop-shadow(0 3px 8px rgba(0,0,0,.55)) drop-shadow(0 0 12px color-mix(in srgb, var(--tc) 85%, transparent)); } }
+  @keyframes shine { 0%, 55% { background-position: 150% 0; opacity: 0; } 60% { opacity: .9; } 85% { opacity: .9; } 92%, 100% { background-position: -50% 0; opacity: 0; } }
+  @keyframes spark { 0% { transform: translate(0, 0) scale(.4); opacity: 0; } 12% { opacity: 1; } 70% { opacity: .8; } 100% { transform: translate(var(--dx), -70px) scale(1); opacity: 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes flapL { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-3.2deg); } }
+  @keyframes flapR { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(3.2deg); } }
+  @keyframes wglow {
+    0%, 100% { filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)) drop-shadow(0 0 4px color-mix(in srgb, var(--tc) 40%, transparent)); }
+    50% { filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)) drop-shadow(0 0 16px color-mix(in srgb, var(--tc) 80%, transparent)); } }
+  @keyframes halo { 0%, 100% { opacity: .35; transform: scale(.96); } 50% { opacity: .75; transform: scale(1.06); } }
+
+  /* ---- Profile layout: profile icon inside the ranked border ---- */
+  .prof { position: relative; display: inline-flex; flex-direction: column; align-items: center; padding: 14px 22px 16px; min-width: 230px;
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  body.no-bg .prof { background: transparent; border-color: transparent; box-shadow: none; text-shadow: 0 2px 4px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.6); }
+  .crest { position: relative; flex: none; }
+  .crest > * { position: absolute; }
+  .crest .halo { border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--tc) 55%, transparent) 0%, transparent 65%); }
+  .crest.fx .halo { animation: halo 3.2s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .crest .picon { border-radius: 50%; object-fit: cover; background: #111; }
+  .crest .ring0 { border-radius: 50%; box-shadow: 0 0 0 3px rgba(255,255,255,.28), 0 0 0 6px rgba(0,0,0,.35); }
+  .crest .wings { inset: 0; filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
+  .crest.fx .wings { animation: wglow 3.2s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .crest .wings > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .crest.fx.lv3 .wl, .crest.fx.lv4 .wl { animation: flapL 3.6s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .crest.fx.lv3 .wr, .crest.fx.lv4 .wr { animation: flapR 3.6s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .crest.fx.lv2 .wl { animation: flapL 4.4s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .crest.fx.lv2 .wr { animation: flapR 4.4s ease-in-out infinite; animation-delay: var(--t, 0ms); }
+  .crest .level { left: 50%; transform: translateX(-50%); padding: 1px 9px; border-radius: 999px; background: rgba(10,12,18,.9); border: 1px solid color-mix(in srgb, var(--tc) 60%, transparent); font-size: 12px; font-weight: 700; color: #e8ecf2; }
+  .prof .live { position: absolute; top: 10px; right: 10px; }
+  .pname { margin-top: 4px; font-size: 22px; font-weight: 800; letter-spacing: .01em; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pname small { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .prank { font-size: 17px; font-weight: 700; color: var(--text); }
+  .prank .t { color: var(--tier); }
+  .prank small { color: var(--muted); font-weight: 600; }
+  .psub { margin-top: 3px; font-size: 13.5px; font-weight: 600; color: var(--muted); display: flex; gap: 10px; }
+  .psub .w { color: var(--win); } .psub .l { color: var(--loss); }
+  .psub .up { color: var(--win); } .psub .down { color: var(--loss); }
+  .psub .lab { color: var(--accent); text-transform: uppercase; letter-spacing: .12em; font-size: 11.5px; align-self: center; }
+  .phist-l { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--text); }
+  .phist { display: flex; gap: 3px; margin-top: 4px; }
+  .hb { position: relative; width: 17px; height: 28px; border-radius: 3px; overflow: hidden; background: var(--hb); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); animation: pop .5s cubic-bezier(.2,1.4,.4,1) both; }
+  .hb img { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%); opacity: .55; mix-blend-mode: luminosity; }
+  .hb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,.18), transparent 45%, rgba(0,0,0,.25)); }
+  .hb.win { --hb: #2f6fe0; } .hb.loss { --hb: #c8323f; } .hb.remake { --hb: #59606c; }
+  .prof .toast { right: auto; left: 50%; top: 30%; transform: translateX(-50%); }
+
+  .info { flex: 1; min-width: 0; }
+  .name { display: flex; align-items: baseline; gap: 6px; font-size: 15px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .name b { color: var(--text); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+  .rankline { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2px; }
+  .tier { font-size: 26px; font-weight: 800; letter-spacing: 0.02em; color: var(--tier); text-transform: uppercase; line-height: 1.1; }
+  .lp { font-size: 26px; font-weight: 800; line-height: 1.1; }
+  .lp small { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+
+  .lpbar { position: relative; height: 6px; margin-top: 8px; border-radius: 3px; background: rgba(255,255,255,0.09); overflow: hidden; }
+  .lpbar i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--tier) 60%, #fff 0%), var(--tier)); transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+
+  .record { margin-top: 7px; font-size: 14px; font-weight: 500; color: var(--muted); display: flex; gap: 10px; }
+  .record .w { color: var(--win); font-weight: 700; }
+  .record .l { color: var(--loss); font-weight: 700; }
+  .record .wr { color: var(--text); font-weight: 600; }
+
+  .session { position: relative; display: flex; align-items: center; justify-content: space-between; margin: 0 14px; padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,0.05); }
+  body.no-bg .session { background: transparent; }
+  .session .label { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: var(--accent); text-transform: uppercase; }
+  .session .delta { font-size: 22px; font-weight: 800; }
+  .session .delta.up { color: var(--win); }
+  .session .delta.down { color: var(--loss); }
+  .session .wl { font-size: 15px; font-weight: 600; color: var(--muted); }
+  .session .wl .w { color: var(--win); }
+  .session .wl .l { color: var(--loss); }
+
+  .games { position: relative; display: flex; gap: 8px; padding: 12px 14px 14px; }
+  .game { position: relative; width: 46px; text-align: center; animation: pop .5s cubic-bezier(.2,1.4,.4,1) both; }
+  .game .icon { position: relative; width: 46px; height: 46px; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 2px var(--res); }
+  .game .icon img { width: 100%; height: 100%; display: block; transform: scale(1.12); }
+  .game .icon::after { content: ""; position: absolute; inset: 0; border-radius: 10px; box-shadow: inset 0 0 0 2px var(--res); }
+  .game .tag { margin-top: 4px; font-size: 12px; font-weight: 700; color: var(--res); line-height: 1; }
+  .card .games.many { gap: 5px; }
+  .card .games.many .game, .card .games.many .game .icon { width: 36px; }
+  .card .games.many .game .icon { height: 36px; border-radius: 8px; }
+  .game.win { --res: var(--win); }
+  .game.loss { --res: var(--loss); }
+  .game.remake { --res: var(--remake); }
+  .game.remake .icon img { filter: grayscale(1); opacity: .6; }
+
+  .live { position: absolute; top: 14px; right: 16px; display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; border-radius: 999px; background: rgba(255, 70, 90, 0.16); color: #ff8595; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; }
+  .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ff4d63; animation: pulse 1.4s infinite; }
+  .card .live + .top .name { padding-right: 96px; }
+
+  .toast { position: absolute; right: 18px; top: 40px; font-size: 30px; font-weight: 800; pointer-events: none; animation: rise 2.6s ease-out forwards; }
+  .toast.up { color: var(--win); }
+  .toast.down { color: var(--loss); }
+
+  .msg { padding: 16px 18px; font-size: 14px; color: var(--muted); max-width: 440px; line-height: 1.4; }
+  .msg b { color: var(--loss); display: block; margin-bottom: 4px; }
+
+  /* Bar layout: one slim row */
+  .bar { display: flex; width: max-content; align-items: center; gap: 14px; height: 58px; padding: 0 16px 0 4px; background: var(--panel); border: 1px solid var(--panel-edge); border-radius: var(--radius); white-space: nowrap; }
+  body.no-bg .bar { background: transparent; border-color: transparent; }
+  .bar .emblem { width: 74px; height: 50px; }
+  .bar .rays { opacity: .3; }
+  .bar .tier { font-size: 20px; }
+  .bar .lp { font-size: 20px; }
+  .bar .sep { width: 1px; height: 28px; background: rgba(255,255,255,0.12); }
+  .bar .record { margin: 0; }
+  .bar .blabel { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin-right: -6px; }
+  .bar .delta { font-size: 18px; font-weight: 800; }
+  .bar .delta.up { color: var(--win); }
+  .bar .delta.down { color: var(--loss); }
+  .bar .games { padding: 0; gap: 5px; }
+  .bar .game, .bar .game .icon { width: 34px; }
+  .bar .game .icon { height: 34px; border-radius: 8px; }
+  .bar .game .icon::after { border-radius: 8px; }
+  .bar .game .tag { display: none; }
+  .bar .live { position: static; }
+
+  @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+  @keyframes rise { 0% { transform: translateY(10px); opacity: 0; } 15% { transform: none; opacity: 1; } 75% { opacity: 1; } 100% { transform: translateY(-24px); opacity: 0; } }
+  .bump { animation: bump .6s ease; }
+  @keyframes bump { 40% { transform: scale(1.15); } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+(() => {
+  // Each overlay is /box/<token>. Its look is set in Sigil and fetched with the
+  // data, so the link pasted into OBS never needs to change.
+  const boxId = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '');
+  const q = new URLSearchParams(location.search);
+  const css = document.documentElement.style;
+  const opt = { layout: 'card', games: 5, hide: new Set(), label: 'Today', refresh: 3 };
+  let styleKey = '';
+
+  function hexToRgba(hex, a) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+  }
+
+  /** Applies a style from the app. Returns true if anything changed. */
+  function applyStyle(st) {
+    if (!st) return false;
+    const key = JSON.stringify(st);
+    if (key === styleKey) return false;
+    styleKey = key;
+    opt.layout = ['bar', 'profile'].includes(st.layout) ? st.layout : 'card';
+    opt.level = !!st.showLevel;
+    document.body.classList.toggle('still', st.animate === false);
+    opt.games = Math.max(0, Math.min(10, st.games | 0));
+    opt.label = st.sessionLabel || 'Today';
+    opt.hide = new Set(Object.entries({ name: st.showName, winrate: st.showRecord, session: st.showSession, recent: st.showRecent, live: st.showLive, lpbar: st.showLpBar })
+      .filter(([, v]) => v === false).map(([k]) => k));
+    css.setProperty('--accent', st.accent || '#7cf0c5');
+    css.setProperty('--panel', hexToRgba(st.panel, st.panelOpacity ?? 0.82) || 'rgba(12,15,22,.82)');
+    css.setProperty('--radius', (st.radius ?? 18) + 'px');
+    css.setProperty('--scale', st.scale || 1);
+    document.body.classList.toggle('no-bg', !!st.transparent);
+    // Optional URL overrides for power users.
+    if (q.get('scale')) css.setProperty('--scale', parseFloat(q.get('scale')) || 1);
+    if (q.get('align') === 'right') document.body.classList.add('align-right');
+    return true;
+  }
+
+  const TIER_COLORS = {
+    IRON: '#a39088', BRONZE: '#c98a5a', SILVER: '#b8c6d3', GOLD: '#f0c45c', PLATINUM: '#55d1bf',
+    EMERALD: '#35d07f', DIAMOND: '#7d9bff', MASTER: '#c374ff', GRANDMASTER: '#ff5a4f', CHALLENGER: '#ffd97a',
+  };
+  const CDRAGON = 'https://raw.communitydragon.org/latest/plugins';
+  // Rank artwork is built into the app; profile and champion icons come from CommunityDragon.
+  const emblemUrl = (t) => `/assets/emblem-${t.toLowerCase()}.webp`;
+  const wingsUrl = (t) => `/assets/wings-${t.toLowerCase()}.webp`;
+  const iconUrl = (id) => `${CDRAGON}/rcp-be-lol-game-data/global/default/v1/profile-icons/${id}.jpg`;
+  // Where the profile icon sits inside each border (pixels in the border image).
+  const GEO = {
+ "iron": {
+  "w": 560,
+  "h": 395,
+  "cx": 277.4,
+  "cy": 197.3,
+  "r": 164.6
+ },
+ "bronze": {
+  "w": 560,
+  "h": 358,
+  "cx": 278.9,
+  "cy": 168.7,
+  "r": 140.7
+ },
+ "silver": {
+  "w": 560,
+  "h": 350,
+  "cx": 277.9,
+  "cy": 163.1,
+  "r": 133.7
+ },
+ "gold": {
+  "w": 560,
+  "h": 421,
+  "cx": 283.5,
+  "cy": 211.0,
+  "r": 131.6
+ },
+ "platinum": {
+  "w": 560,
+  "h": 395,
+  "cx": 278.7,
+  "cy": 197.4,
+  "r": 118.7
+ },
+ "emerald": {
+  "w": 560,
+  "h": 409,
+  "cx": 278.3,
+  "cy": 230.5,
+  "r": 107.1
+ },
+ "diamond": {
+  "w": 560,
+  "h": 425,
+  "cx": 279.4,
+  "cy": 230.8,
+  "r": 111.8
+ },
+ "master": {
+  "w": 560,
+  "h": 506,
+  "cx": 279.4,
+  "cy": 287.3,
+  "r": 120.5
+ },
+ "grandmaster": {
+  "w": 560,
+  "h": 537,
+  "cx": 278.9,
+  "cy": 340.8,
+  "r": 109.5
+ },
+ "challenger": {
+  "w": 560,
+  "h": 613,
+  "cx": 281.1,
+  "cy": 426.6,
+  "r": 109.1
+ }
+};
+  const TIER_ORDER = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
+  /** Animation strength grows with rank: 1 = Iron-Silver ... 4 = Grandmaster/Challenger. */
+  const fxLevel = (tier) => { const i = TIER_ORDER.indexOf(tier); return i < 0 ? 0 : i < 3 ? 1 : i < 6 ? 2 : i < 8 ? 3 : 4; };
+  const SPARKS = [0, 0, 4, 7, 11];
+
+  /** Deterministic sparkles so a refresh draws them in the same place. */
+  function sparks(level, spread) {
+    const n = SPARKS[level] || 0;
+    let out = '';
+    for (let i = 0; i < n; i++) {
+      const r = (k) => { const x = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+      const left = 50 + (r(1) - 0.5) * spread;
+      const du = 2.6 + r(2) * 2.4;
+      out += `<i class="spark" style="left:${left.toFixed(1)}%;--sz:${(2 + r(3) * 2.5).toFixed(1)}px;--du:${du.toFixed(2)}s;--d:${(-r(4) * du).toFixed(2)}s;--dx:${((r(5) - 0.5) * 30).toFixed(0)}px"></i>`;
+    }
+    return out;
+  }
+  // Champion icon by id; games Sigil saw before it kept ids fall back to Data Dragon by name.
+  let ddVersion = '';
+  const champIcon = (g) => (g.championId ? `${CDRAGON}/rcp-be-lol-game-data/global/default/v1/champion-icons/${Number(g.championId)}.png`
+    : ddVersion && g.championName ? `https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${encodeURIComponent(g.championName)}.png` : '');
+
+  const root = document.getElementById('root');
+  let prev = null;
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const signed = (n) => (n > 0 ? '+' + n : n < 0 ? '\u2212' + Math.abs(n) : '\u00b10');
+  const cap = (s) => s.charAt(0) + s.slice(1).toLowerCase();
+  const show = (k) => !opt.hide.has(k);
+
+  function emblem(rank) {
+    if (!rank) {
+      return `<div class="emblem"><svg viewBox="0 0 108 86"><path d="M54 10 L80 26 L80 58 L54 76 L28 58 L28 26 Z" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="3"/><text x="54" y="49" text-anchor="middle" font-size="12" font-weight="700" fill="rgba(255,255,255,.45)" font-family="Outfit, sans-serif">UNRANKED</text></svg></div>`;
+    }
+    const lv = fxLevel(rank.tier);
+    const url = emblemUrl(rank.tier);
+    const mask = `-webkit-mask-image:url(${url});mask-image:url(${url})`;
+    return `<div class="emblem fx lv${lv}" style="--tc:${TIER_COLORS[rank.tier] || '#ccc'}">
+      ${lv >= 4 ? '<div class="rays" style="left:-20%;top:-30%;width:140%;height:160%"></div>' : ''}
+      <div class="emb-float"><img class="emb-img" src="${url}" alt=""><div class="emb-shine" style="${mask}"></div></div>
+      ${sparks(lv, 70)}
+    </div>`;
+  }
+
+  /** Profile icon framed by the ranked border, like the in-client hover card. */
+  function crest(s) {
+    const r = s.rank;
+    const D = 96; // profile icon diameter
+    const icon = iconUrl(s.account && s.account.profileIconId != null ? s.account.profileIconId : 29);
+    const level = opt.level && s.account && s.account.summonerLevel ? s.account.summonerLevel : null;
+    const g = r && GEO[r.tier.toLowerCase()];
+    if (!g) {
+      const W = D + 36;
+      return `<div class="crest" style="width:${W}px;height:${W + (level ? 8 : 0)}px">
+        <img class="picon" src="${esc(icon)}" alt="" style="left:18px;top:18px;width:${D}px;height:${D}px">
+        <div class="ring0" style="left:18px;top:18px;width:${D}px;height:${D}px"></div>
+        ${level ? `<div class="level" style="top:${D + 8}px">${level}</div>` : ''}
+      </div>`;
+    }
+    const k = D / 2 / g.r;
+    const W = g.w * k, H = g.h * k, cx = g.cx * k, cy = g.cy * k;
+    const ID = D * 1.06; // tuck the icon edge under the ring
+    const url = wingsUrl(r.tier);
+    const lv = fxLevel(r.tier);
+    // Inner part (ring) stays still; the outer wings rock gently around the ring's center.
+    const R0 = D / 2 * 1.32;
+    const inner = `radial-gradient(circle at ${cx}px ${cy}px, #000 ${R0 - 5}px, transparent ${R0 + 5}px)`;
+    const outer = `radial-gradient(circle at ${cx}px ${cy}px, transparent ${R0 - 5}px, #000 ${R0 + 5}px)`;
+    const m = (g2) => `-webkit-mask-image:${g2};mask-image:${g2}`;
+    const half = (side) => side === 'l' ? `clip-path:inset(0 ${W - cx}px 0 0)` : `clip-path:inset(0 0 0 ${cx}px)`;
+    const origin = `transform-origin:${cx}px ${cy}px`;
+    const halo = D * 1.9;
+    const rays = D * 3;
+    return `<div class="crest fx lv${lv}" style="width:${W.toFixed(0)}px;height:${H.toFixed(0)}px;--tc:${TIER_COLORS[r.tier]}">
+      ${lv >= 4 ? `<div class="rays" style="left:${cx - rays / 2}px;top:${cy - rays / 2}px;width:${rays}px;height:${rays}px"></div>` : ''}
+      <div class="halo" style="left:${cx - halo / 2}px;top:${cy - halo / 2}px;width:${halo}px;height:${halo}px"></div>
+      <img class="picon" src="${esc(icon)}" alt="" style="left:${cx - ID / 2}px;top:${cy - ID / 2}px;width:${ID}px;height:${ID}px">
+      <div class="wings">
+        <img src="${url}" alt="" style="${m(inner)}">
+        <img class="wl" src="${url}" alt="" style="${m(outer)};${half('l')};${origin}">
+        <img class="wr" src="${url}" alt="" style="${m(outer)};${half('r')};${origin}">
+      </div>
+      <div class="shine" style="inset:0;-webkit-mask-image:url(${url});mask-image:url(${url})"></div>
+      <div style="inset:0">${sparks(lv, 80)}</div>
+      ${level ? `<div class="level" style="top:${cy + D / 2 + 2}px">${level}</div>` : ''}
+    </div>`;
+  }
+
+  function liveBadge(s) {
+    if (!s.live || !show('live')) return '';
+    let txt = 'IN GAME';
+    if (s.live.startedAt) {
+      const mins = Math.max(0, Math.floor((Date.now() - s.live.startedAt) / 60000));
+      txt += ` ${mins}m`;
+    }
+    return `<div class="live">${txt}</div>`;
+  }
+
+  function gamesHtml(s) {
+    if (!show('recent') || !opt.games) return '';
+    const list = (s.recent || []).slice(0, opt.games);
+    if (!list.length) return '';
+    return `<div class="games${list.length > 7 ? ' many' : ''}">${list.map((g) => {
+      const cls = g.remake ? 'remake' : g.win ? 'win' : 'loss';
+      const tag = g.remake ? 'R' : g.lpChange != null ? signed(g.lpChange) : g.win ? 'W' : 'L';
+      const title = `${g.championName} ${g.kills}/${g.deaths}/${g.assists}`;
+      const isNew = !prev || !(prev.recent || []).some((p) => p.id === g.id);
+      return `<div class="game ${cls}" title="${esc(title)}" style="${isNew ? '' : 'animation:none'}"><div class="icon"><img src="${esc(champIcon(g))}" alt=""></div><div class="tag">${esc(tag)}</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  function rankText(r) {
+    if (!r) return { tier: 'Unranked', lp: '' };
+    return { tier: r.division ? `${cap(r.tier)} ${r.division}` : cap(r.tier), lp: r.lp };
+  }
+
+  function winrate(r) {
+    const n = r.wins + r.losses;
+    return n ? Math.round((r.wins / n) * 100) : 0;
+  }
+
+  function renderCard(s) {
+    const r = s.rank;
+    const rt = rankText(r);
+    const sess = s.session || { lpChange: 0, wins: 0, losses: 0 };
+    const dCls = sess.lpChange > 0 ? 'up' : sess.lpChange < 0 ? 'down' : '';
+    const lpPct = r ? (r.division ? Math.min(100, r.lp) : 100) : 0;
+    return `<div class="card">
+      ${liveBadge(s)}
+      <div class="top">
+        ${emblem(r)}
+        <div class="info">
+          ${show('name') && s.account ? `<div class="name"><b>${esc(s.account.gameName)}</b><span>#${esc(s.account.tagLine)}</span></div>` : ''}
+          <div class="rankline"><div class="tier">${esc(rt.tier)}</div>${r ? `<div class="lp" id="lp">${r.lp}<small>LP</small></div>` : ''}</div>
+          ${r && r.division && show('lpbar') ? `<div class="lpbar"><i id="lpfill" style="width:${prev && prev.rank ? Math.min(100, prev.rank.lp) : 0}%" data-to="${lpPct}"></i></div>` : ''}
+          ${r && show('winrate') ? `<div class="record"><span><span class="w">${r.wins}W</span> <span class="l">${r.losses}L</span></span><span class="wr">${winrate(r)}% WR</span></div>` : ''}
+        </div>
+      </div>
+      ${show('session') ? `<div class="session"><span class="label">${esc(opt.label)}</span><span class="delta ${dCls}" id="sdelta">${signed(sess.lpChange)} LP</span><span class="wl"><span class="w">${sess.wins}W</span> <span class="l">${sess.losses}L</span></span></div>` : ''}
+      ${gamesHtml(s) || (show('session') ? '<div style="height:14px"></div>' : '')}
+    </div>`;
+  }
+
+  function renderBar(s) {
+    const r = s.rank;
+    const rt = rankText(r);
+    const sess = s.session || { lpChange: 0, wins: 0, losses: 0 };
+    const dCls = sess.lpChange > 0 ? 'up' : sess.lpChange < 0 ? 'down' : '';
+    const parts = [
+      emblem(r),
+      `<div class="tier">${esc(rt.tier)}</div>`,
+      r ? `<div class="lp" id="lp">${r.lp}<small>LP</small></div>` : '',
+    ];
+    if (r && show('winrate')) parts.push('<div class="sep"></div>', `<div class="record"><span><span class="w">${r.wins}W</span> <span class="l">${r.losses}L</span></span><span class="wr">${winrate(r)}%</span></div>`);
+    if (show('session')) parts.push('<div class="sep"></div>', `<div class="blabel">${esc(opt.label)}</div><div class="delta ${dCls}" id="sdelta">${signed(sess.lpChange)} LP</div>`);
+    const g = gamesHtml(s);
+    if (g) parts.push('<div class="sep"></div>', g);
+    const live = liveBadge(s);
+    if (live) parts.push(live);
+    return `<div class="bar">${parts.join('')}</div>`;
+  }
+
+  function renderProfile(s) {
+    const r = s.rank;
+    const sess = s.session || { lpChange: 0, wins: 0, losses: 0 };
+    const dCls = sess.lpChange > 0 ? 'up' : sess.lpChange < 0 ? 'down' : '';
+    const rankHtml = r
+      ? `<span class="t">${esc(cap(r.tier))}${r.division ? ' ' + r.division : ''}</span> <span id="lp">${r.lp}</span><small>LP</small>`
+      : '<span class="t">Unranked</span>';
+    const games = show('recent') && opt.games ? (s.recent || []).slice(0, opt.games) : [];
+    const hist = games.map((g) => {
+      const cls = g.remake ? 'remake' : g.win ? 'win' : 'loss';
+      const isNew = !prev || !(prev.recent || []).some((p) => p.id === g.id);
+      const tip = `${g.championName} ${g.kills}/${g.deaths}/${g.assists}${g.lpChange != null ? ' ' + signed(g.lpChange) + ' LP' : ''}`;
+      return `<div class="hb ${cls}" title="${esc(tip)}" style="${isNew ? '' : 'animation:none'}"><img src="${esc(champIcon(g))}" alt=""></div>`;
+    }).join('');
+    return `<div class="prof">
+      ${liveBadge(s)}
+      ${crest(s)}
+      ${show('name') && s.account ? `<div class="pname">${esc(s.account.gameName)}</div>` : ''}
+      <div class="prank">${rankHtml}</div>
+      ${r && show('winrate') ? `<div class="psub"><span><span class="w">${r.wins}W</span> <span class="l">${r.losses}L</span></span><span>${winrate(r)}%</span></div>` : ''}
+      ${show('session') ? `<div class="psub"><span class="lab">${esc(opt.label)}</span><span class="${dCls}" id="sdelta">${signed(sess.lpChange)} LP</span><span><span class="w">${sess.wins}W</span> <span class="l">${sess.losses}L</span></span></div>` : ''}
+      ${hist ? `<div class="phist-l">Match history</div><div class="phist">${hist}</div>` : ''}
+    </div>`;
+  }
+
+  function renderMessage(title, body) {
+    root.innerHTML = `<div class="card"><div class="msg"><b>${esc(title)}</b>${esc(body)}</div></div>`;
+    reportSize();
+  }
+
+  function render(s) {
+    if (s.ddVersion) ddVersion = s.ddVersion;
+    if (s.status === 'off') { prev = null; return renderMessage('Tracker is off', 'Turn tracking on for this account in Sigil\u2019s tracker window.'); }
+    if (s.status === 'starting') { prev = null; return renderMessage('Loading', 'Looking up this account\u2026'); }
+    if (s.status === 'error' && !s.rank) { prev = null; return renderMessage('Tracker error', s.error || 'Unknown error'); }
+
+    document.documentElement.style.setProperty('--tier', s.rank ? TIER_COLORS[s.rank.tier] || '#c8d2dc' : '#c8d2dc');
+    // Negative delay = time since page load, so looping animations continue where they were.
+    root.style.setProperty('--t', `-${Math.round(performance.now())}ms`);
+    root.innerHTML = opt.layout === 'bar' ? renderBar(s) : opt.layout === 'profile' ? renderProfile(s) : renderCard(s);
+
+    const fill = document.getElementById('lpfill');
+    if (fill) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = fill.dataset.to + '%'; }));
+
+    // Celebrate LP changes.
+    if (prev && prev.rank && s.rank && prev.session && s.session && s.session.lpChange !== prev.session.lpChange) {
+      const diff = s.session.lpChange - prev.session.lpChange;
+      ['lp', 'sdelta'].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add('bump'); });
+      const box = root.firstElementChild;
+      if (box && opt.layout !== 'bar') {
+        const t = document.createElement('div');
+        t.className = 'toast ' + (diff > 0 ? 'up' : 'down');
+        t.textContent = `${signed(diff)} LP`;
+        box.appendChild(t);
+      }
+    }
+    prev = s;
+    reportSize();
+  }
+
+  // Tell Sigil's tracker window how big this box really is, so its preview and OBS size hint fit.
+  function reportSize() {
+    if (window.parent === window) return;
+    requestAnimationFrame(() => {
+      const box = root.firstElementChild;
+      if (!box) return;
+      const r = box.getBoundingClientRect();
+      // Only sizes go out, so any parent may read them (Sigil's window isn't on this origin).
+      window.parent.postMessage({ type: 'size', w: Math.ceil(r.right + 12), h: Math.ceil(r.bottom + 12), live: !!(prev && prev.live) }, '*');
+    });
+  }
+
+  let lastJson = '';
+  let lastState = null;
+  async function tick() {
+    try {
+      const res = await fetch('/api/overlay/' + encodeURIComponent(boxId), { cache: 'no-store' });
+      if (res.status === 404) {
+        prev = null; lastState = null;
+        if (lastJson !== '404') renderMessage('Link not active', 'Copy the link again from Sigil\u2019s tracker window.');
+        lastJson = '404';
+        return;
+      }
+      const text = await res.text();
+      if (text !== lastJson) {
+        lastJson = text;
+        const data = JSON.parse(text);
+        applyStyle(data.style);
+        lastState = data.state || { status: 'starting' };
+        render(lastState);
+      }
+    } catch (e) {
+      if (!prev) renderMessage('Sigil isn\u2019t running', 'Open Sigil, then refresh this source in OBS.');
+    }
+  }
+  // Live preview from Sigil's tracker window: restyle instantly without waiting for a save.
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || window.parent === window || !e.data || e.data.type !== 'style') return;
+    if (applyStyle(e.data.style) && lastState) { prev = lastState; render(lastState); }
+  });
+  tick();
+  setInterval(tick, opt.refresh * 1000);
+  // Keep the "in game" timer moving even when data is unchanged.
+  setInterval(() => { if (prev && prev.live) { lastJson = ''; } }, 60000);
+})();
+</script>
+</body>
+</html>

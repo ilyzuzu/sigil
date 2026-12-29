@@ -43,11 +43,14 @@ struct Saved {
 impl SigilAccount {
     pub fn new(dir: &Path, server: Option<&ServerOpts>) -> Self {
         let file = dir.join("sigil-account.json");
-        let mut saved = Saved::default();
+        // Until the server has answered once, a build with a built-in server
+        // asks to sign in (so a first start offline can't skip it); a server
+        // without accounts turns this off on its first answer.
+        let mut saved = Saved { enabled: server.is_some(), ..Saved::default() };
         if let Some(v) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
             saved.token = v.get("token").and_then(Value::as_str).and_then(|t| crypto::decrypt(t).ok()).filter(|t| !t.is_empty());
             saved.profile = v.get("profile").filter(|p| p.is_object()).cloned();
-            saved.enabled = v.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+            saved.enabled = v.get("enabled").and_then(Value::as_bool).unwrap_or(saved.enabled);
         }
         if let (Some(s), Some(t)) = (server, &saved.token) { *SESSION.lock().unwrap() = Some((s.url.clone(), t.clone())); }
         Self { file, state: Mutex::new(saved) }

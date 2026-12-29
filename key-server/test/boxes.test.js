@@ -67,3 +67,14 @@ test('without the overlay files the box routes are off', async () => {
     assert.equal((await fetch(`${base}/box/${TOKEN}`)).status, 404);
   } finally { server.close(); }
 });
+
+test('a box without news for 10 minutes is gone', () => {
+  const { createBoxes } = require('../boxes');
+  let t = 0;
+  const b = createBoxes({ dir: overlayDir(), now: () => t });
+  assert.deepEqual(b.push(TOKEN, KEY, { state: {} }), [200, { ok: true }]);
+  let got = null;
+  const ask = () => { got = null; b.handlePublic(`/api/overlay/${TOKEN}`, (s) => { got = s; }, (s) => { got = s; }); return got; };
+  t = 9 * 60 * 1000; assert.equal(ask(), 200);
+  t = 11 * 60 * 1000; assert.equal(ask(), 404);
+});

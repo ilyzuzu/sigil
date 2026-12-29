@@ -15,7 +15,7 @@
 //
 // The first push for a token claims it with that Sigil install's box key; later
 // pushes need the same key, so nobody else can take over a streamer's box.
-// Boxes live in memory and are dropped after a day without updates.
+// Boxes live in memory and are dropped after 10 minutes without updates.
 
 const fs = require('fs');
 const path = require('path');
@@ -25,7 +25,9 @@ const TOKEN = /^[A-Za-z0-9]{16}$/;
 const ASSET = /^[a-z0-9][a-z0-9-]{0,63}\.webp$/;
 const MAX_BODY = 64 * 1024;
 const MAX_BOXES = 5000;
-const DAY = 24 * 60 * 60 * 1000;
+// Sigil resends every box at least every 2 minutes while it's open, so a box
+// without news for 10 minutes is a closed Sigil or an old link (after "New link").
+const STALE = 10 * 60 * 1000;
 
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -37,7 +39,7 @@ function createBoxes({ dir = path.join(__dirname, 'overlay'), now = () => Date.n
   const available = () => !!page();
 
   function sweep() {
-    const cutoff = now() - DAY;
+    const cutoff = now() - STALE;
     for (const [t, b] of boxes) if (b.at < cutoff) boxes.delete(t);
   }
 
@@ -67,7 +69,7 @@ function createBoxes({ dir = path.join(__dirname, 'overlay'), now = () => Date.n
     }
     if ((m = /^\/api\/overlay\/([^/]+)$/.exec(pathname))) {
       const box = TOKEN.test(m[1]) ? boxes.get(m[1]) : null;
-      if (!box || box.at < now() - DAY) return send(404, { error: "This link isn't active" }), true;
+      if (!box || box.at < now() - STALE) return send(404, { error: "This link isn't active" }), true;
       return sendRaw(200, 'application/json; charset=utf-8', JSON.stringify(box.data), 'no-store'), true;
     }
     if ((m = /^\/assets\/([^/]+)$/.exec(pathname))) {

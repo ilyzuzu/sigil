@@ -801,7 +801,7 @@ $('#authDiscord').addEventListener('click', async () => {
   $('#authDiscord').disabled = true;
   $('#authError').textContent = 'Finish signing in with Discord in your browser…';
   try {
-    await afterSignIn(await unwrap(api.signInDiscord()));
+    await afterSignIn(await unwrap(api.signInDiscord($('#authStay').checked)));
     $('#authError').textContent = '';
   } catch (e) { $('#authError').textContent = e.message; }
   auth.busy = false;

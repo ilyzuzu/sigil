@@ -408,3 +408,6 @@ body.finish-chrome .btn.discord-btn:hover, .btn.discord-btn:hover { background: 
 .pm-item { text-align: left; background: none; border: 0; color: var(--text); font: inherit; padding: 8px; border-radius: 8px; cursor: pointer; }
 .pm-item:hover { background: var(--panel2); }
 .pm-item.danger { color: var(--loss); }
+
+.auth-stay { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted, #9aa0aa); cursor: pointer; user-select: none; }
+.auth-stay input { width: 15px; height: 15px; accent-color: #5865f2; margin: 0; }

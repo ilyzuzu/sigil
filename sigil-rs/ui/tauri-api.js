@@ -35,7 +35,7 @@
     copy: (id, field) => call('accounts:copy', id, field),
     // Sigil account: sign-in and League account slots.
     authStatus: (refresh) => call('auth:status', !!refresh),
-    signInDiscord: () => call('auth:discord'),
+    signInDiscord: (stay = true) => call('auth:discord', stay),
     signOut: () => call('auth:signOut'),
     buySlots: (pack) => call('billing:buy', pack),
     manageSlots: () => call('billing:manage'),

@@ -38,6 +38,9 @@ struct Saved {
     profile: Option<Value>,
     /// Whether the built-in server offered accounts the last time it was asked.
     enabled: bool,
+    /// "Stay signed in" was off at sign-in: the session is kept in memory only,
+    /// so the next start asks to sign in again.
+    forget: bool,
 }
 
 impl SigilAccount {
@@ -57,7 +60,7 @@ impl SigilAccount {
     }
 
     fn save(&self, s: &Saved) {
-        let token = s.token.as_deref().and_then(|t| crypto::encrypt(t).ok());
+        let token = if s.forget { None } else { s.token.as_deref().and_then(|t| crypto::encrypt(t).ok()) };
         let v = json!({ "token": token, "profile": s.profile, "enabled": s.enabled });
         let _ = write_atomic(&self.file, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes());
     }
@@ -122,12 +125,12 @@ impl SigilAccount {
         self.view(Some(&config), None, used)
     }
 
-    fn signed_in(&self, server: &ServerOpts, answer: Value) -> Res<()> {
+    fn signed_in(&self, server: &ServerOpts, answer: Value, stay: bool) -> Res<()> {
         let token = get_str(&answer, "token").to_string();
         if token.is_empty() { return Err("Sigil’s server didn’t sign you in. Try again.".into()); }
         let mut profile = answer;
         if let Some(o) = profile.as_object_mut() { o.remove("token"); }
-        self.set(server, |s| { s.token = Some(token); s.profile = Some(profile); s.enabled = true; });
+        self.set(server, |s| { s.token = Some(token); s.profile = Some(profile); s.enabled = true; s.forget = !stay; });
         Ok(())
     }
 
@@ -135,7 +138,8 @@ impl SigilAccount {
     /// come back to a small page on this PC (the redirect address the server
     /// names, e.g. http://127.0.0.1:53134/discord), then hands the code to the
     /// server, which swaps it for the Discord profile with its client secret.
-    pub async fn with_discord(&self, http: &reqwest::Client, server: &ServerOpts) -> Res<()> {
+    /// With stay false ("Stay signed in" off) the session isn't saved to disk.
+    pub async fn with_discord(&self, http: &reqwest::Client, server: &ServerOpts, stay: bool) -> Res<()> {
         let config = request(http, server, None, reqwest::Method::GET, "/auth/config", None).await?;
         let client_id = config["discord"]["clientId"].as_str().unwrap_or("");
         let redirect = config["discord"]["redirectUri"].as_str().unwrap_or("");
@@ -152,7 +156,7 @@ impl SigilAccount {
         let code = tokio::time::timeout(DISCORD_WAIT, wait_for_code(&listener, &path, &state)).await
             .map_err(|_| AppError::new("Discord sign-in timed out. Try again."))??;
         let answer = request(http, server, None, reqwest::Method::POST, "/auth/discord", Some(json!({ "code": code, "redirectUri": redirect }))).await?;
-        self.signed_in(server, answer)
+        self.signed_in(server, answer, stay)
     }
 
     pub async fn sign_out(&self, http: &reqwest::Client, server: &ServerOpts) {
@@ -245,6 +249,22 @@ async fn request(http: &reqwest::Client, server: &ServerOpts, token: Option<&str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stay_signed_in_off_keeps_the_session_off_disk() {
+        let dir = std::env::temp_dir().join(format!("sigil-acct-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let server = ServerOpts { url: "https://s.example".into(), code: "c".into() };
+        let a = SigilAccount::new(&dir, Some(&server));
+        a.signed_in(&server, json!({ "token": "secret-token", "user": {} }), false).unwrap();
+        assert_eq!(session_for("https://s.example").as_deref(), Some("secret-token"));
+        let saved = std::fs::read_to_string(dir.join("sigil-account.json")).unwrap();
+        assert!(saved.contains("\"token\": null"), "{saved}");
+        assert!(SigilAccount::new(&dir, Some(&server)).state.lock().unwrap().token.is_none());
+        a.signed_in(&server, json!({ "token": "secret-token", "user": {} }), true).unwrap();
+        assert!(SigilAccount::new(&dir, Some(&server)).state.lock().unwrap().token.is_some() || !crate::crypto::available());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn reads_loopback_redirects() {

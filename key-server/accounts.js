@@ -1,6 +1,7 @@
 'use strict';
-// Sigil accounts: sign-up with email + password or with Discord, sessions,
-// and how many League account slots each Sigil account has.
+// Sigil accounts: sign-in with Discord (the only way in, so making extra
+// accounts takes extra Discord accounts), sessions, and how many League
+// account slots each Sigil account has.
 //
 // Slots = freeSlots (default 3) + bonusSlots (given by hand in users.json)
 //       + slots from active Stripe subscriptions (one per slot pack).
@@ -8,32 +9,17 @@
 // so extra slots are monthly subscriptions, not one-off purchases.
 //
 // Everything is kept in users.json next to index.js (no database needed).
-// Passwords are hashed with scrypt; sessions are random tokens of which only
-// a SHA-256 hash is stored.
+// Sessions are random tokens of which only a SHA-256 hash is stored.
 
 const fs = require('fs');
 const crypto = require('crypto');
 
 const SESSION_DAYS = 180;
 const PAID_TTL_MS = 10 * 60_000; // how long a Stripe lookup is trusted
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const DEFAULT_REDIRECT = 'http://127.0.0.1:53134/discord';
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => Date.now();
-
-function hashPassword(password, salt = crypto.randomBytes(16)) {
-  const key = crypto.scryptSync(password, salt, 32, { N: 16384, r: 8, p: 1 });
-  return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
-}
-
-function passwordOk(password, stored) {
-  const m = /^scrypt\$([^$]+)\$([^$]+)$/.exec(String(stored || ''));
-  if (!m) return false;
-  const want = Buffer.from(m[2], 'base64');
-  const got = crypto.scryptSync(password, Buffer.from(m[1], 'base64'), want.length, { N: 16384, r: 8, p: 1 });
-  return crypto.timingSafeEqual(want, got);
-}
 
 function wholeNumber(v, fallback) {
   const n = Number(v);
@@ -75,7 +61,6 @@ class UserStore {
     fs.renameSync(tmp, this.file);
   }
 
-  byEmail(email) { return Object.values(this.data.users).find((u) => u.email === email) || null; }
   byDiscord(id) { return Object.values(this.data.users).find((u) => u.discordId === id) || null; }
 
   create(fields) {
@@ -143,7 +128,7 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
   const billingOn = !!(cfg.stripeSecretKey && cfg.publicUrl && cfg.slotPacks.length);
   const stripe = billingOn ? stripeClient(cfg.stripeSecretKey, fetchImpl) : null;
 
-  // 10 failed sign-ins (or sign-ups) per address per 10 minutes.
+  // 10 failed sign-ins per address per 10 minutes.
   const fails = new Map();
   const WINDOW = 10 * 60_000;
   const blocked = (ip) => { const f = fails.get(ip); return !!f && now() - f.at < WINDOW && f.n >= 10; };
@@ -181,7 +166,7 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
   async function profile(user, force = false) {
     const paid = await paidSlots(user, force);
     return {
-      user: { id: user.id, email: user.email || null, discord: user.discordName || null, name: user.discordName || user.email || 'Sigil account' },
+      user: { id: user.id, discord: user.discordName || null, name: user.discordName || 'Sigil account' },
       slots: { free: cfg.freeSlots, bonus: user.bonusSlots || 0, paid, total: cfg.freeSlots + (user.bonusSlots || 0) + paid },
       billing: billingOn ? { manage: !!user.stripeCustomer } : null,
     };
@@ -232,7 +217,7 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
     if (!pack) return send(res, 400, { error: 'Unknown slot pack' });
     try {
       if (!user.stripeCustomer) {
-        const c = await stripe('POST', '/customers', { ...(user.email ? { email: user.email } : {}), name: user.discordName || user.email || '', 'metadata[sigilUser]': user.id });
+        const c = await stripe('POST', '/customers', { name: user.discordName || '', 'metadata[sigilUser]': user.id, 'metadata[discordId]': user.discordId || '' });
         user.stripeCustomer = c.id;
         store.save();
       }
@@ -296,24 +281,6 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
     }
     if (req.method !== 'POST' && p !== '/auth/me') { send(res, 405, { error: 'Use POST' }); return true; }
 
-    if (p === '/auth/register' || p === '/auth/login') {
-      if (blocked(ip)) { send(res, 429, { error: 'Too many tries. Wait a few minutes, then try again.' }); return true; }
-      const email = String(body.email || '').trim().toLowerCase();
-      const password = String(body.password || '');
-      if (!EMAIL.test(email)) { send(res, 400, { error: 'Enter a valid email address' }); return true; }
-      if (p === '/auth/register') {
-        if (password.length < 8 || password.length > 200) { send(res, 400, { error: 'Use a password of at least 8 characters' }); return true; }
-        if (store.byEmail(email)) { failed(ip); send(res, 409, { error: 'There’s already a Sigil account with this email. Sign in instead.' }); return true; }
-        const user = store.create({ email, passwordHash: hashPassword(password) });
-        log('[accounts] new account (email)');
-        await signedIn(res, user);
-        return true;
-      }
-      const user = store.byEmail(email);
-      if (!user || !passwordOk(password, user.passwordHash)) { failed(ip); send(res, 401, { error: 'Wrong email or password' }); return true; }
-      await signedIn(res, user);
-      return true;
-    }
     if (p === '/auth/discord') {
       if (blocked(ip)) { send(res, 429, { error: 'Too many tries. Wait a few minutes, then try again.' }); return true; }
       await discordSignIn(res, body, ip);
@@ -333,4 +300,4 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
   return { handle, handlePublic, sessionUser, store, discordOn, billingOn };
 }
 
-module.exports = { createAccounts, accountConfig, hashPassword, passwordOk, UserStore, DEFAULT_REDIRECT };
+module.exports = { createAccounts, accountConfig, UserStore, DEFAULT_REDIRECT };

@@ -1,4 +1,4 @@
-// Sigil account: signing in to Sigil (email + password, or Discord) and how
+// Sigil account: signing in to Sigil (with Discord only) and how
 // many League account slots that account has. Only builds with a built-in key
 // server have this, and only when that server offers accounts (key server
 // 1.5.0 and newer): it keeps the accounts and knows each one's slots.
@@ -128,13 +128,6 @@ impl SigilAccount {
         Ok(())
     }
 
-    /// Email + password: `create` makes a new Sigil account, otherwise signs in.
-    pub async fn with_password(&self, http: &reqwest::Client, server: &ServerOpts, email: &str, password: &str, create: bool) -> Res<()> {
-        let path = if create { "/auth/register" } else { "/auth/login" };
-        let answer = request(http, server, None, reqwest::Method::POST, path, Some(json!({ "email": email.trim(), "password": password }))).await?;
-        self.signed_in(server, answer)
-    }
-
     /// Discord: opens Discord's sign-in page in the browser and waits for it to
     /// come back to a small page on this PC (the redirect address the server
     /// names, e.g. http://127.0.0.1:53134/discord), then hands the code to the
@@ -143,7 +136,7 @@ impl SigilAccount {
         let config = request(http, server, None, reqwest::Method::GET, "/auth/config", None).await?;
         let client_id = config["discord"]["clientId"].as_str().unwrap_or("");
         let redirect = config["discord"]["redirectUri"].as_str().unwrap_or("");
-        if client_id.is_empty() || redirect.is_empty() { return Err("Discord sign-in isn’t available yet. Use email instead.".into()); }
+        if client_id.is_empty() || redirect.is_empty() { return Err("Sign-in isn’t set up on Sigil’s server yet. Try again later.".into()); }
         let (port, path) = loopback(redirect).ok_or_else(|| AppError::new("Sigil’s server has a Discord address this app can’t use"))?;
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await
             .map_err(|e| AppError::new(format!("Couldn’t open the Discord sign-in (port {port} is busy: {e})")))?;

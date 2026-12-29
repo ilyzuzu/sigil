@@ -68,9 +68,9 @@ Sigil-Rust asks `/verify?platform=<region>&puuid=<id>` (with the access code) wh
 - Apps send `X-Sigil-App` (`rust/<version>` or `electron/<version>`). With `minRustVersion` set, older Sigil-Rust and the old Electron Sigil get a message to update or switch instead of Riot data; `/updates` and `/health` stay open to everyone.
 
 ## Sigil accounts and account slots (1.5.0)
-Sigil-Rust (with this server built in) asks people to sign in to a **Sigil account** before they can use it: with an email and password, or with Discord. Each Sigil account has a number of **League account slots** (3 free), and more slots can be bought as a monthly subscription through Stripe. The League logins themselves never leave the PC; the server only knows the Sigil account and its slots.
+Sigil-Rust (with this server built in) asks people to sign in with **Discord** before they can use it. Discord is the only way in, so extra free slots take extra Discord accounts. Each Sigil account has a number of **League account slots** (3 free), and more slots can be bought as a monthly subscription through Stripe. The League logins themselves never leave the PC; the server only knows the Sigil account and its slots.
 
-Accounts live in `Sigil/users.json` next to `index.js` (passwords hashed with scrypt, only a hash of each session). **Back it up, and never put it in `updates/`.** To give someone extra slots by hand, stop the server, add `"bonusSlots": 5` to their entry in `users.json`, and start it again.
+Accounts live in `Sigil/users.json` next to `index.js` (the Discord id and name, and only a hash of each session). **Back it up, and never put it in `updates/`.** To give someone extra slots by hand, stop the server, add `"bonusSlots": 5` to their entry in `users.json`, and start it again.
 
 Settings in `config.json` (all optional):
 
@@ -85,10 +85,10 @@ Settings in `config.json` (all optional):
 | Slot packs: `[{ "id": "plus5", "slots": 5, "price": "price_…", "label": "+5 slots · €2/month" }]` | `slotPacks` | | none |
 
 - **Rolling out:** with `requireAccount` left `false`, older Sigil versions keep working and only new builds ask to sign in. Turn it on (together with `minRustVersion`) once everyone has the new version, so the sign-in can't be skipped by using an old build.
-- **Discord:** on [discord.com/developers/applications](https://discord.com/developers/applications) make an application, open **OAuth2**, add the redirect `http://127.0.0.1:53134/discord` and copy the Client ID and Client Secret into `config.json`. Sigil opens Discord in the browser and catches the answer on that address on the PC itself; the secret stays on the server.
+- **Discord** (needed, there's no other way to sign in): on [discord.com/developers/applications](https://discord.com/developers/applications) open the Sigil application (the one that built the Discord server works; its bot token isn't used), open **OAuth2**, add the redirect `http://127.0.0.1:53134/discord` and copy the Client ID and Client Secret into `config.json`. Sigil opens Discord in the browser and catches the answer on that address on the PC itself; the secret stays on the server.
 - **Paid slots:** in Stripe make a product per pack with a **recurring** price and put its price id (`price_…`) in `slotPacks`. Set `publicUrl` to this server's address. Sigil opens Stripe's checkout in the browser; the server asks Stripe which subscriptions are active (no webhook needed), and cancelled ones stop counting. Turn on the [customer portal](https://dashboard.stripe.com/settings/billing/portal) so people can cancel under **Manage subscription**. Prices are set in Stripe, not here. Riot's [developer policies](https://developer.riotgames.com/policies/general) allow subscriptions as long as there's a free tier and the product is registered (Approved or Acknowledged) on the Developer Portal.
 - People who already have more League accounts than slots keep them all; they just can't add new ones until they delete some or get more slots.
-- **Use HTTPS before people sign in.** Over plain `http://` the password and session travel unencrypted. Put the server behind a domain with HTTPS (e.g. Cloudflare) and use that address in the build. The console warns while `requireAccount` is on without an `https://` `publicUrl`.
+- **Use HTTPS before people sign in.** Over plain `http://` the session token travels unencrypted, and anyone who catches it can use that Sigil account. Put the server behind a domain with HTTPS (e.g. Cloudflare) and use that address in the build. The console warns while `requireAccount` is on without an `https://` `publicUrl`.
 
 ## When to touch it again
 - **New Riot key:** edit `riotApiKey` in `Sigil/config.json`, restart the server. The app needs no change. (A Personal API key doesn't expire; a development key does every 24 h.)

@@ -276,11 +276,6 @@ async fn dispatch(app: &AppHandle, st: &Arc<AppState>, channel: &str, args: &[Va
 
         // Sigil account: sign-in and League account slots (account.rs).
         "auth:status" => st.account_status(a0.as_bool().unwrap_or(false)).await,
-        "auth:signIn" => {
-            let create = get_str(a0, "mode") == "create";
-            st.account.with_password(&st.http, &st.account_server()?, get_str(a0, "email"), get_str(a0, "password"), create).await?;
-            st.account_status(false).await
-        }
         "auth:discord" => {
             st.account.with_discord(&st.http, &st.account_server()?).await?;
             if let Some(w) = &window { let _ = w.unminimize(); let _ = w.set_focus(); }

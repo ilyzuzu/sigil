@@ -374,14 +374,10 @@ dialog.unsaved-dialog { width: min(380px, 90vw); }
 .auth-icon { width: 56px; height: 56px; margin: 0 auto; }
 .auth-card h2 { margin: 0; color: var(--gold); }
 .auth-sub { margin: 0; color: var(--muted); font-size: 13px; }
-.auth-form { display: flex; flex-direction: column; gap: 10px; text-align: left; }
-.auth-form label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
 .discord-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #5865F2; border-color: #5865F2; color: #fff; font-weight: 600; padding: 9px 12px; }
 .discord-btn:hover { background: #4752c4; border-color: #4752c4; }
 .discord-btn svg { width: 18px; height: 18px; fill: currentColor; }
-.auth-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
-.auth-or::before, .auth-or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
-.auth-switch { margin: 0; color: var(--muted); font-size: 13px; }
+dialog.slots-dialog { width: min(400px, 90vw); }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 
 /* Settings → Sigil account */

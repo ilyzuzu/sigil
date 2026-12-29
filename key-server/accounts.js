@@ -190,7 +190,12 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
         }).toString(),
       });
       tokenJson = await r.json().catch(() => ({}));
-      if (!r.ok || !tokenJson.access_token) { failed(ip); return send(res, 401, { error: 'Discord didn’t accept the sign-in. Try again.' }); }
+      if (!r.ok || !tokenJson.access_token) {
+        // invalid_client: wrong Client ID or Secret; invalid_grant: the redirect doesn't match the Discord app, or the code was used/expired
+        log(`[warn] Discord refused the sign-in: ${tokenJson.error || `HTTP ${r.status}`}${tokenJson.error_description ? ` (${tokenJson.error_description})` : ''}`);
+        failed(ip);
+        return send(res, 401, { error: 'Discord didn’t accept the sign-in. Try again.' });
+      }
     } catch (e) {
       log(`[error] discord token: ${e.message}`);
       return send(res, 502, { error: 'Couldn’t reach Discord. Try again in a minute.' });

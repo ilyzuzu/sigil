@@ -67,6 +67,14 @@ Sigil-Rust asks `/verify?platform=<region>&puuid=<id>` (with the access code) wh
 - **Keep `verify-key.pem` secret.** Anyone with it could sign stamps. Don't put it in `updates/` (the server never serves `.pem` files anyway). A new key needs a new Sigil-Rust release, because the public key is built into the app.
 - Apps send `X-Sigil-App` (`rust/<version>` or `electron/<version>`). With `minRustVersion` set, older Sigil-Rust and the old Electron Sigil get a message to update or switch instead of Riot data; `/updates` and `/health` stay open to everyone.
 
+## Stream tracker boxes on the server (1.5.0)
+
+Sigil keeps doing the tracking on the streamer's PC, and sends each tracker box (its look and data) to the server every few seconds while it changes (`POST /box-push/<token>`, with the access code and the install's own box key). The server shows the latest copy at `/box/<token>`, so the OBS link is `https://tracker.sigilapp.net/box/…`: it works on any PC and over HTTPS, as long as Sigil is open. Boxes are kept in memory only (a restart just waits for Sigil's next push) and dropped after a day without updates. The first push claims a box with that install's key, so nobody else can overwrite it.
+
+- **Files:** copy Sigil's `overlay/overlay.html` and `overlay/assets/*.webp` into an `overlay` folder next to `index.js`. Without them the box routes are off and Sigil keeps local links.
+- **Address:** `"boxUrl": "https://tracker.sigilapp.net"` in `config.json` (or `BOX_URL`) is what Sigil shows. Point that hostname at this server (the tunnel route for `tracker.sigilapp.net` → `http://localhost:25597`).
+- The separate LoL Rank Tracker is no longer needed for this.
+
 ## Sigil accounts and account slots (1.5.0)
 Sigil-Rust (with this server built in) asks people to sign in with **Discord** before they can use it. Discord is the only way in, so extra free slots take extra Discord accounts. Each Sigil account has a number of **League account slots** (3 free), and more slots can be bought as a monthly subscription through Stripe. The League logins themselves never leave the PC; the server only knows the Sigil account and its slots.
 

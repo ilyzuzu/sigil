@@ -175,10 +175,11 @@
     const link = view.link || '';
     $('#tLink').value = link || 'The overlay server isn’t running (see the message above)';
     $('#tCopy').disabled = $('#tOpen').disabled = !link;
-    if (link && link !== frameSrc) {
-      frameSrc = link;
+    const preview = view.preview || link;
+    if (preview && preview !== frameSrc) {
+      frameSrc = preview;
       measured = null;
-      $('#tFrame').src = link;
+      $('#tFrame').src = preview;
     }
   }
 

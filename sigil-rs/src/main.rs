@@ -9,6 +9,7 @@ mod emblems;
 mod import;
 mod media;
 mod overlay;
+mod relay;
 mod pros;
 mod riot;
 mod store;
@@ -41,6 +42,7 @@ pub struct AppState {
     update: update::Updater,
     tracker: tracker::Tracker,
     overlay: overlay::OverlayServer,
+    boxes: relay::BoxRelay,
     account: account::SigilAccount,
 }
 
@@ -394,6 +396,7 @@ fn main() {
         update: update::Updater::default(),
         tracker: tracker::Tracker::new(&dir),
         overlay: overlay::OverlayServer::default(),
+        boxes: relay::BoxRelay::new(&dir),
         account,
     });
 
@@ -433,6 +436,15 @@ fn main() {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 loop {
                     tracker::tick(&st).await;
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            });
+            // Sends the tracker boxes to the server when it hosts them (relay.rs).
+            let st = state.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                loop {
+                    st.boxes.tick(&st).await;
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
             });

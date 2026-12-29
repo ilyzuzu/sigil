@@ -37,6 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { createAccounts, accountConfig } = require('./accounts');
+const { createBoxes } = require('./boxes');
 
 const VERSION = '1.5.0';
 
@@ -74,6 +75,10 @@ function loadConfig(env = process.env, dir = __dirname, cwd = null) {
     // Sigil accounts (sign-in, slots, paid slots): see accounts.js
     accounts: accountConfig(env, file),
     usersFile: path.resolve(dir, env.USERS_FILE || file.usersFile || 'users.json'),
+    // Stream tracker boxes (boxes.js): Sigil's overlay page and artwork, and the
+    // public address Sigil shows for box links (e.g. https://tracker.sigilapp.net).
+    overlayDir: path.resolve(dir, env.OVERLAY_DIR || file.overlayDir || 'overlay'),
+    boxUrl: String(env.BOX_URL || file.boxUrl || '').trim().replace(/\/+$/, '') || null,
     // HTTPS on the same port (e.g. a Cloudflare Origin Certificate, for SSL mode "Full (strict)").
     // Shared with the Cloudflare Worker in front of the server (api.sigilapp.net),
     // so the server can trust the visitor address it passes on.
@@ -217,6 +222,12 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
   // Sigil accounts. Without a users file (tests) everything is kept in memory.
   const accountCfg = config.accounts || accountConfig({}, {});
   const accounts = createAccounts(accountCfg, { file: config.usersFile || null, fetchImpl, log, send });
+  // Stream tracker boxes that Sigil sends here (see boxes.js).
+  const boxes = createBoxes(config.overlayDir ? { dir: config.overlayDir } : {});
+  const sendRaw = (res, status, type, body, cache) => {
+    res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    res.end(body);
+  };
 
   // { ok, iconId, stamp } when the account has the Ancient Golem on, { ok: false, iconId } when not.
   // Every answer carries X-Sigil-Verify, so the app can tell this server from one without /verify.
@@ -265,7 +276,7 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
     else if (cfIp && isLoopback(ip)) ip = cfIp.slice(0, 64);
     try {
       const url = new URL(req.url, 'http://x');
-      const postOk = req.method === 'POST' && /^\/(auth|billing)\//.test(url.pathname);
+      const postOk = req.method === 'POST' && /^\/(auth|billing|box-push)\//.test(url.pathname);
       if (req.method !== 'GET' && !postOk && !(req.method === 'HEAD' && url.pathname.startsWith('/updates/'))) return send(res, 405, { error: 'Only GET is allowed' });
       if (url.pathname === '/' || url.pathname === '/health') {
         const u = config.updatesDir ? updateInfo(config.updatesDir) : null;
@@ -274,11 +285,13 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
           verify: !!signer.key, ...(signer.key ? { verifyKeyId: signer.keyId } : {}),
           ...(config.minRustVersion ? { minRustVersion: config.minRustVersion } : {}),
           accounts: { required: accountCfg.requireAccount, freeSlots: accountCfg.freeSlots, discord: accounts.discordOn, billing: accounts.billingOn },
+          ...(boxes.available() ? { boxes: { url: config.boxUrl || null } } : {}),
           ...(u ? { updates: { app: u.app, rust: u.rust } } : {}),
         });
       }
       if (url.pathname.startsWith('/updates/')) return serveUpdate(req, res, url.pathname.slice('/updates/'.length), config.updatesDir, send);
       if (req.method === 'GET' && accounts.handlePublic(req, res, url)) return;
+      if ((req.method === 'GET' || req.method === 'HEAD') && boxes.handlePublic(url.pathname, (st, b) => send(res, st, b), (...a) => sendRaw(res, ...a))) return;
 
       if (tooManyFails(ip)) return send(res, 429, { error: 'Too many wrong access codes, try again later' });
       const code = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -295,6 +308,15 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
         }
         if (await accounts.handle(req, res, url, body, ip)) return;
         return send(res, 404, { error: 'Not found' });
+      }
+      const bp = url.pathname.match(/^\/box-push\/([^/]+)$/);
+      if (bp) {
+        if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
+        if (!boxes.available()) return send(res, 404, { error: 'This server has no tracker boxes' });
+        let body;
+        try { body = await readJson(req, boxes.MAX_BODY); } catch (e) { return send(res, 413, { error: e.message }); }
+        const [st, out] = boxes.push(bp[1], String(req.headers['x-sigil-box-key'] || ''), body);
+        return send(res, st, out);
       }
       // With requireAccount on, Riot data and Verify need a signed-in Sigil account.
       if (accountCfg.requireAccount && !accounts.sessionUser(req)) return send(res, 401, { error: 'Sign in to Sigil to load stats', signedOut: true });
@@ -330,7 +352,12 @@ function readJson(req, limit = 8192) {
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) { reject(new Error('Request too large')); req.destroy(); return; }
+      if (size > limit) {
+        // answer first, then drop the rest (a much bigger body is cut off)
+        reject(new Error('Request too large'));
+        if (size > limit * 16) req.destroy();
+        return;
+      }
       chunks.push(c);
     });
     req.on('end', () => {

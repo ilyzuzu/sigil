@@ -173,6 +173,10 @@ const PATHS = [
 const QUERY_OK = /^(start=\d{1,4}&count=\d{1,3})?$/;
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
+function isLoopback(addr) {
+  return /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''));
+}
+
 function codeOk(given, codes) {
   if (!given) return false;
   const g = sha(given);
@@ -251,9 +255,14 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
     // Behind the Cloudflare Worker every request comes from Cloudflare, so the
     // rate limits use the visitor address the Worker passes on, but only when
     // it also sends the shared secret (anyone could send the address header).
+    // Through the Cloudflare Tunnel every request comes from cloudflared on this
+    // same machine (loopback), which passes the visitor in CF-Connecting-IP;
+    // nobody outside can connect from loopback, so that header is trusted there.
     let ip = req.socket.remoteAddress;
     const fwd = String(req.headers['x-sigil-client-ip'] || '');
+    const cfIp = String(req.headers['cf-connecting-ip'] || '');
     if (config.proxySecret && fwd && codeOk(String(req.headers['x-sigil-proxy'] || ''), [config.proxySecret])) ip = fwd.slice(0, 64);
+    else if (cfIp && isLoopback(ip)) ip = cfIp.slice(0, 64);
     try {
       const url = new URL(req.url, 'http://x');
       const postOk = req.method === 'POST' && /^\/(auth|billing)\//.test(url.pathname);
@@ -447,4 +456,5 @@ if (require.main === module) {
   });
 }
 
-module.exports = { listenBoth, loadTls, createServer, loadConfig, codeOk, updateInfo, makeStamp, readStamp, signingKey, refusal, VERIFY_ICON };
+module.exports = {
+  isLoopback, listenBoth, loadTls, createServer, loadConfig, codeOk, updateInfo, makeStamp, readStamp, signingKey, refusal, VERIFY_ICON };

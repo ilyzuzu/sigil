@@ -46,3 +46,18 @@ test('behind the Worker: the visitor address counts only with the shared secret'
     assert.equal((await wrong('4.4.4.4', 'fake')).status, 429); // without the secret the header is ignored
   } finally { server.close(); }
 });
+
+test('through the Tunnel: CF-Connecting-IP counts for loopback connections', async () => {
+  const { isLoopback } = require('../index');
+  assert.ok(isLoopback('127.0.0.1') && isLoopback('::1') && isLoopback('::ffff:127.0.0.1'));
+  assert.ok(!isLoopback('135.181.246.173') && !isLoopback('::ffff:10.0.0.1'));
+  const server = createServer({ riotApiKey: 'RGAPI-x', accessCodes: ['c'] }, { log: () => {} });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const wrong = (ip) => fetch(`${base}/check`, { headers: { Authorization: 'Bearer nope', 'CF-Connecting-IP': ip } });
+  try {
+    for (let i = 0; i < 20; i++) await wrong('5.5.5.5');
+    assert.equal((await wrong('5.5.5.5')).status, 429);
+    assert.equal((await wrong('6.6.6.6')).status, 401); // other tunnel visitors aren't blocked
+  } finally { server.close(); }
+});

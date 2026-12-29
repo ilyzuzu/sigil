@@ -13,7 +13,6 @@ a { color: var(--accent); }
 
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: color-mix(in srgb, var(--bg) 85%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
 .brand { font-weight: 700; color: var(--gold); letter-spacing: .3px; white-space: nowrap; }
-.summary { color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actions { display: flex; gap: 8px; align-items: center; }
 #search { width: 180px; }
 
@@ -389,3 +388,23 @@ dialog.slots-dialog { width: min(400px, 90vw); }
 .slot-count { color: var(--muted); font-weight: 400; margin-left: 4px; }
 body.finish-chrome .btn.discord-btn, .btn.discord-btn { background: #5865F2; background-image: none; border-color: #5865F2; color: #fff; text-shadow: none; }
 body.finish-chrome .btn.discord-btn:hover, .btn.discord-btn:hover { background: #4752c4; border-color: #4752c4; }
+
+/* Discord picture in the top bar */
+.profile-btn { width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 2px solid var(--line); background: var(--panel2); cursor: pointer; overflow: hidden; flex: none; transition: border-color .15s, box-shadow .15s; }
+.profile-btn:hover { border-color: #5865F2; box-shadow: 0 0 10px #5865F288; }
+.profile-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Menu under the Discord picture */
+.profile-wrap { position: relative; display: flex; }
+.profile-menu { position: absolute; top: calc(100% + 10px); right: 0; width: 250px; z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 14px 40px #000c; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.pm-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.pm-head img { width: 40px; height: 40px; border-radius: 50%; flex: none; }
+.pm-names { min-width: 0; }
+.pm-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-sub { color: var(--muted); font-size: 12px; }
+.pm-slots { padding: 6px 8px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.pm-slots-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.pm-slots-row b { color: var(--text); }
+.pm-item { text-align: left; background: none; border: 0; color: var(--text); font: inherit; padding: 8px; border-radius: 8px; cursor: pointer; }
+.pm-item:hover { background: var(--panel2); }
+.pm-item.danger { color: var(--loss); }

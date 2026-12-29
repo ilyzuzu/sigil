@@ -19,7 +19,7 @@ function fakeFetch(log, subs = []) {
     }
     if (url === 'https://discord.com/api/users/@me') {
       const who = opts.headers.Authorization.replace('Bearer dtok-good', '') || '1234';
-      return json({ id: who, username: 'zuz', global_name: who === '1234' ? 'Zuzu' : `User ${who}` });
+      return json({ id: who === '1234' ? '123456789012345678' : who, username: 'zuz', global_name: who === '1234' ? 'Zuzu' : `User ${who}`, avatar: who === '1234' ? '0123456789abcdef0123456789abcdef' : null });
     }
     if (url === 'https://api.stripe.com/v1/customers') return json({ id: 'cus_1' });
     if (url === 'https://api.stripe.com/v1/checkout/sessions') return json({ url: 'https://checkout.stripe.com/c/pay/x' });
@@ -70,6 +70,7 @@ test('sign in with Discord, me, sign out; email sign-up is gone', async () => {
     const a = await signIn();
     assert.ok(a.token.length > 30);
     assert.equal(a.user.name, 'Zuzu');
+    assert.equal(a.user.avatar, 'https://cdn.discordapp.com/avatars/123456789012345678/0123456789abcdef0123456789abcdef.png?size=64');
     assert.deepEqual(a.slots, { free: 3, bonus: 0, paid: 0, total: 3 });
     const b = await signIn();
     assert.notEqual(b.token, a.token);

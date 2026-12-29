@@ -234,12 +234,6 @@ function render() {
   $('#empty').classList.toggle('hidden', state.accounts.length > 0);
   ensureCutoffs();
 
-  const ranked = state.accounts.filter((a) => soloScore(a) >= 0);
-  let wins = 0, losses = 0;
-  for (const a of state.accounts) for (const q of Object.values(a.profile?.ranked ?? {})) { wins += q.wins; losses += q.losses; }
-  $('#summary').textContent = state.accounts.length
-    ? `${state.accounts.length} account${state.accounts.length === 1 ? "" : "s"} · ${ranked.length} ranked in Solo/Duo · ${wins}W ${losses}L total ranked`
-    : '';
 
   renderSlots();
   const s = state.settings;
@@ -702,6 +696,15 @@ function slotInfo() {
 }
 
 function renderSlots() {
+  // Discord picture at the right of the top bar while signed in
+  const user = auth.status?.enabled && auth.status.signedIn ? auth.status.profile?.user : null;
+  $('#profileBtn').classList.toggle('hidden', !user);
+  if (user) {
+    const img = $('#profileImg');
+    const src = /^https:\/\/cdn\.discordapp\.com\//.test(user.avatar || '') ? user.avatar : 'sigil-icon.png';
+    if (img.getAttribute('src') !== src) img.src = src;
+    $('#profileBtn').title = `Signed in as ${user.name}`;
+  }
   const info = slotInfo();
   const btn = $('#addBtn');
   btn.innerHTML = info ? `+ Add account <span class="slot-count">${info.used}/${info.total}</span>` : '+ Add account';
@@ -723,6 +726,34 @@ function showOutOfSlots(info = slotInfo()) {
   $('#slotsGetMore').classList.toggle('hidden', !canBuy);
   $('#slotsDialog').showModal();
 }
+// Clicking the Discord picture: a small menu with the name, slots, Get more slots and Sign out.
+function renderProfileMenu() {
+  const st = auth.status;
+  const user = st?.profile?.user;
+  if (!user) return;
+  $('#pmImg').src = $('#profileImg').getAttribute('src');
+  $('#pmName').textContent = user.name;
+  const used = state.accounts.length;
+  const total = st.profile.slots.total;
+  $('#pmSlots').textContent = `${used}/${total}`;
+  $('#pmFill').style.width = `${total ? Math.min(100, (used / total) * 100) : 100}%`;
+  $('#pmFill').classList.toggle('full', used >= total);
+  $('#pmGetMore').classList.toggle('hidden', !(st.config?.packs || []).length);
+}
+const closeProfileMenu = () => $('#profileMenu').classList.add('hidden');
+$('#profileBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const menu = $('#profileMenu');
+  if (menu.classList.contains('hidden')) { renderProfileMenu(); menu.classList.remove('hidden'); } else closeProfileMenu();
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.profile-wrap')) closeProfileMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProfileMenu(); });
+$('#pmGetMore').addEventListener('click', () => {
+  closeProfileMenu();
+  openSettings();
+  $('#accountSection').scrollIntoView({ block: 'nearest' });
+});
+$('#pmSignOut').addEventListener('click', () => { closeProfileMenu(); signOut(); });
 $('#slotsGetMore').addEventListener('click', () => {
   $('#slotsDialog').close();
   openSettings();
@@ -818,15 +849,16 @@ $('#manageSlots').addEventListener('click', async () => {
 $('#refreshSlots').addEventListener('click', async () => {
   try { await checkAuth(true); renderAccountSection(); toast('Slots updated'); } catch (e) { $('#billingHint').textContent = e.message; }
 });
-$('#signOut').addEventListener('click', async () => {
+async function signOut() {
   if (!confirm('Sign out of Sigil? Your saved accounts stay on this PC.')) return;
   try {
     auth.status = await unwrap(api.signOut());
-    $('#settingsDialog').close();
+    if ($('#settingsDialog').open) $('#settingsDialog').close();
     renderGate();
     renderSlots();
   } catch (e) { toast(e.message, 4000); }
-});
+}
+$('#signOut').addEventListener('click', signOut);
 // Back from Stripe: look again (asks Stripe, not the cached number).
 window.addEventListener('focus', () => {
   if (!auth.awaitingPayment) return;

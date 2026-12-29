@@ -115,6 +115,13 @@ function stripeClient(secretKey, fetchImpl) {
   };
 }
 
+/** The Discord profile picture (or Discord's default one) for a Sigil account. */
+function avatarUrl(user) {
+  if (!/^\d{5,25}$/.test(String(user.discordId || ''))) return null;
+  if (user.discordAvatar) return `https://cdn.discordapp.com/avatars/${user.discordId}/${user.discordAvatar}.png?size=64`;
+  return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(user.discordId) >> 22n) % 6n)}.png`;
+}
+
 const PAID_STATUSES = new Set(['active', 'trialing', 'past_due']);
 
 /**
@@ -166,7 +173,7 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
   async function profile(user, force = false) {
     const paid = await paidSlots(user, force);
     return {
-      user: { id: user.id, discord: user.discordName || null, name: user.discordName || 'Sigil account' },
+      user: { id: user.id, discord: user.discordName || null, name: user.discordName || 'Sigil account', avatar: avatarUrl(user) },
       slots: { free: cfg.freeSlots, bonus: user.bonusSlots || 0, paid, total: cfg.freeSlots + (user.bonusSlots || 0) + paid },
       billing: billingOn ? { manage: !!user.stripeCustomer } : null,
     };
@@ -210,9 +217,10 @@ function createAccounts(cfg, { file, fetchImpl, log, send }) {
       return send(res, 502, { error: 'Couldn’t read your Discord profile. Try again.' });
     }
     const name = String(me.global_name || me.username || 'Discord user').slice(0, 64);
+    const avatar = /^(a_)?[0-9a-f]{32}$/.test(String(me.avatar || '')) ? me.avatar : null;
     let user = store.byDiscord(String(me.id));
-    if (!user) { user = store.create({ discordId: String(me.id), discordName: name }); log('[accounts] new account (Discord)'); }
-    else if (user.discordName !== name) { user.discordName = name; store.save(); }
+    if (!user) { user = store.create({ discordId: String(me.id), discordName: name, discordAvatar: avatar }); log('[accounts] new account (Discord)'); }
+    else if (user.discordName !== name || user.discordAvatar !== avatar) { user.discordName = name; user.discordAvatar = avatar; store.save(); }
     return signedIn(res, user);
   }
 

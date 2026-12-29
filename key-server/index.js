@@ -75,6 +75,9 @@ function loadConfig(env = process.env, dir = __dirname, cwd = null) {
     accounts: accountConfig(env, file),
     usersFile: path.resolve(dir, env.USERS_FILE || file.usersFile || 'users.json'),
     // HTTPS on the same port (e.g. a Cloudflare Origin Certificate, for SSL mode "Full (strict)").
+    // Shared with the Cloudflare Worker in front of the server (api.sigilapp.net),
+    // so the server can trust the visitor address it passes on.
+    proxySecret: String(env.PROXY_SECRET || file.proxySecret || '').trim() || null,
     tlsCert: path.resolve(dir, env.TLS_CERT || file.tlsCert || 'origin-cert.pem'),
     tlsKey: path.resolve(dir, env.TLS_KEY || file.tlsKey || 'origin-key.pem'),
     warnings,
@@ -245,7 +248,12 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
   }
 
   return http.createServer(async (req, res) => {
-    const ip = req.socket.remoteAddress;
+    // Behind the Cloudflare Worker every request comes from Cloudflare, so the
+    // rate limits use the visitor address the Worker passes on, but only when
+    // it also sends the shared secret (anyone could send the address header).
+    let ip = req.socket.remoteAddress;
+    const fwd = String(req.headers['x-sigil-client-ip'] || '');
+    if (config.proxySecret && fwd && codeOk(String(req.headers['x-sigil-proxy'] || ''), [config.proxySecret])) ip = fwd.slice(0, 64);
     try {
       const url = new URL(req.url, 'http://x');
       const postOk = req.method === 'POST' && /^\/(auth|billing)\//.test(url.pathname);

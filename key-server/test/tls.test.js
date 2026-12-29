@@ -32,3 +32,17 @@ test('plain http and HTTPS on the same port with a certificate', async (t) => {
     assert.match(body.d, /"ok":true/);
   } finally { server.close(); }
 });
+
+test('behind the Worker: the visitor address counts only with the shared secret', async () => {
+  const server = createServer({ riotApiKey: 'RGAPI-x', accessCodes: ['c'], proxySecret: 'shh' }, { log: () => {} });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const wrong = (ip, secret) => fetch(`${base}/check`, { headers: { Authorization: 'Bearer nope', 'X-Sigil-Client-IP': ip, ...(secret ? { 'X-Sigil-Proxy': secret } : {}) } });
+  try {
+    for (let i = 0; i < 20; i++) await wrong('1.1.1.1', 'shh');
+    assert.equal((await wrong('1.1.1.1', 'shh')).status, 429); // that visitor is blocked
+    assert.equal((await wrong('2.2.2.2', 'shh')).status, 401); // another visitor isn't
+    for (let i = 0; i < 20; i++) await wrong('3.3.3.3', 'fake');
+    assert.equal((await wrong('4.4.4.4', 'fake')).status, 429); // without the secret the header is ignored
+  } finally { server.close(); }
+});

@@ -34,8 +34,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createAccounts, accountConfig } = require('./accounts');
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 // config.json or updates/ next to this file; if it isn't there but is still in
 // the folder the server was started from (the old layout, before the Sigil
@@ -68,6 +69,9 @@ function loadConfig(env = process.env, dir = __dirname, cwd = null) {
     updatesDir: updatesSetting ? path.resolve(dir, updatesSetting) : locate('updates', dir, cwd, warnings),
     verifyKey: String(verifyKey).replace(/\\n/g, '\n').trim() || null,
     minRustVersion: String(env.MIN_RUST_VERSION || file.minRustVersion || '').trim() || null,
+    // Sigil accounts (sign-in, slots, paid slots): see accounts.js
+    accounts: accountConfig(env, file),
+    usersFile: path.resolve(dir, env.USERS_FILE || file.usersFile || 'users.json'),
     warnings,
   };
 }
@@ -198,6 +202,10 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
     res.end(JSON.stringify(body));
   }
 
+  // Sigil accounts. Without a users file (tests) everything is kept in memory.
+  const accountCfg = config.accounts || accountConfig({}, {});
+  const accounts = createAccounts(accountCfg, { file: config.usersFile || null, fetchImpl, log, send });
+
   // { ok, iconId, stamp } when the account has the Ancient Golem on, { ok: false, iconId } when not.
   // Every answer carries X-Sigil-Verify, so the app can tell this server from one without /verify.
   async function verify(res, url, ip) {
@@ -235,17 +243,20 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
     const ip = req.socket.remoteAddress;
     try {
       const url = new URL(req.url, 'http://x');
-      if (req.method !== 'GET' && !(req.method === 'HEAD' && url.pathname.startsWith('/updates/'))) return send(res, 405, { error: 'Only GET is allowed' });
+      const postOk = req.method === 'POST' && /^\/(auth|billing)\//.test(url.pathname);
+      if (req.method !== 'GET' && !postOk && !(req.method === 'HEAD' && url.pathname.startsWith('/updates/'))) return send(res, 405, { error: 'Only GET is allowed' });
       if (url.pathname === '/' || url.pathname === '/health') {
         const u = config.updatesDir ? updateInfo(config.updatesDir) : null;
         return send(res, 200, {
           ok: true, service: 'league-account-manager key server', version: VERSION,
           verify: !!signer.key, ...(signer.key ? { verifyKeyId: signer.keyId } : {}),
           ...(config.minRustVersion ? { minRustVersion: config.minRustVersion } : {}),
+          accounts: { required: accountCfg.requireAccount, freeSlots: accountCfg.freeSlots, discord: accounts.discordOn, billing: accounts.billingOn },
           ...(u ? { updates: { app: u.app, rust: u.rust } } : {}),
         });
       }
       if (url.pathname.startsWith('/updates/')) return serveUpdate(req, res, url.pathname.slice('/updates/'.length), config.updatesDir, send);
+      if (req.method === 'GET' && accounts.handlePublic(req, res, url)) return;
 
       if (tooManyFails(ip)) return send(res, 429, { error: 'Too many wrong access codes, try again later' });
       const code = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -255,6 +266,16 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
       if (refused) return send(res, 426, { error: refused });
 
       if (url.pathname === '/check') return send(res, 200, { ok: true, version: VERSION });
+      if (/^\/(auth|billing)\//.test(url.pathname)) {
+        let body = {};
+        if (req.method === 'POST') {
+          try { body = await readJson(req); } catch (e) { return send(res, 400, { error: e.message }); }
+        }
+        if (await accounts.handle(req, res, url, body, ip)) return;
+        return send(res, 404, { error: 'Not found' });
+      }
+      // With requireAccount on, Riot data and Verify need a signed-in Sigil account.
+      if (accountCfg.requireAccount && !accounts.sessionUser(req)) return send(res, 401, { error: 'Sign in to Sigil to load stats', signedOut: true });
       if (url.pathname === '/verify') return await verify(res, url, ip);
 
       const m = url.pathname.match(/^\/riot\/([a-z0-9]+)(\/.*)$/);
@@ -277,6 +298,27 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
       log(`[error] ${e.message}`);
       if (!res.headersSent) send(res, 502, { error: 'Could not reach the Riot API' });
     }
+  });
+}
+
+/** A small JSON request body (sign-in forms, slot purchases). */
+function readJson(req, limit = 8192) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new Error('Request too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!size) return resolve({});
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+      } catch { reject(new Error('Body must be JSON')); }
+    });
+    req.on('error', reject);
   });
 }
 
@@ -336,6 +378,9 @@ if (require.main === module) {
     console.log(`${config.accessCodes.length} access code(s) loaded. Put http://<this server's address>:${config.port} in the app's Settings.`);
     const signer = signingKey(config.verifyKey);
     if (signer.key) console.log(`Verify is on (key ${signer.keyId}).`);
+    const a = config.accounts;
+    console.log(`Sigil accounts: ${a.freeSlots} free slot(s), sign-in ${a.requireAccount ? 'required' : 'optional'}, Discord ${a.discordClientId && a.discordClientSecret ? 'on' : 'off'}, paid slots ${a.stripeSecretKey && a.publicUrl && a.slotPacks.length ? `on (${a.slotPacks.length} pack(s))` : 'off'}.`);
+    if (a.requireAccount && !/^https:/.test(a.publicUrl)) console.log('[warn] Passwords and sessions travel over plain http. Put the server behind HTTPS (see README) before asking people to sign in.');
     if (config.minRustVersion) console.log(`Only Sigil-Rust ${config.minRustVersion} or newer may use the server (minRustVersion).`);
     if (config.updatesDir && fs.existsSync(path.join(config.updatesDir, 'verify-key.pem'))) {
       console.log(`[warn] verify-key.pem is in the updates folder. Move it next to index.js (it's never served, but it doesn't belong there).`);

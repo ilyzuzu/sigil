@@ -2,6 +2,7 @@
 // Node backend (store, Riot client, emblems, pro detection) ported to Rust.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod appearance;
 mod crypto;
 mod emblems;
@@ -40,6 +41,7 @@ pub struct AppState {
     update: update::Updater,
     tracker: tracker::Tracker,
     overlay: overlay::OverlayServer,
+    account: account::SigilAccount,
 }
 
 fn builtin_key() -> String {
@@ -114,6 +116,34 @@ impl AppState {
         let v = riot::fetch_apex_cutoffs(&self.client()?, platform, queue).await?;
         self.cutoff_cache.lock().unwrap().insert(key, (v.clone(), util::now_ms()));
         Ok(v)
+    }
+
+    /// Sign-in state (see account.rs), with how many League accounts are saved.
+    async fn account_status(&self, refresh: bool) -> Value {
+        let (server, used) = { let s = self.store.lock().unwrap(); (s.builtin_server(), s.accounts().len()) };
+        self.account.status(&self.http, server.as_ref(), used, refresh).await
+    }
+
+    fn account_server(&self) -> Res<riot::ServerOpts> {
+        self.store.lock().unwrap().builtin_server().ok_or_else(|| AppError::new("This build of Sigil has no account server"))
+    }
+
+    /// New League accounts only fit while there are free slots.
+    fn save_account(&self, input: &Value) -> Res<Value> {
+        let mut s = self.store.lock().unwrap();
+        let is_new = input.get("id").and_then(Value::as_str).is_none_or(|id| id.is_empty());
+        if is_new {
+            if let Some(limit) = self.account.slot_limit() {
+                if s.accounts().len() >= limit {
+                    return Err(AppError::status(402, if limit == 0 {
+                        "Sign in to Sigil to add accounts".to_string()
+                    } else {
+                        format!("All {limit} account slots are in use. Get more slots in Settings → Sigil account, or delete an account first.")
+                    }));
+                }
+            }
+        }
+        s.upsert_account(input)
     }
 
     async fn copy(self: &Arc<Self>, id: &str, field: &str) -> Res<Value> {
@@ -236,13 +266,32 @@ async fn dispatch(app: &AppHandle, st: &Arc<AppState>, channel: &str, args: &[Va
         }
 
         "accounts:list" => st.store.lock().unwrap().list_accounts(),
-        "accounts:save" => st.store.lock().unwrap().upsert_account(a0)?,
+        "accounts:save" => st.save_account(a0)?,
         "accounts:delete" => { st.store.lock().unwrap().delete_account(id)?; Value::Null }
         "accounts:reorder" => { st.store.lock().unwrap().reorder(a0)?; Value::Null }
         "accounts:refresh" => st.refresh_account(id).await?,
         "accounts:live" => st.live_game(id).await?,
         "ladder:cutoffs" => st.apex_cutoffs(id, &js_string(arg(args, 1))).await?,
         "accounts:copy" => st.copy(id, &js_string(arg(args, 1))).await?,
+
+        // Sigil account: sign-in and League account slots (account.rs).
+        "auth:status" => st.account_status(a0.as_bool().unwrap_or(false)).await,
+        "auth:signIn" => {
+            let create = get_str(a0, "mode") == "create";
+            st.account.with_password(&st.http, &st.account_server()?, get_str(a0, "email"), get_str(a0, "password"), create).await?;
+            st.account_status(false).await
+        }
+        "auth:discord" => {
+            st.account.with_discord(&st.http, &st.account_server()?).await?;
+            if let Some(w) = &window { let _ = w.unminimize(); let _ = w.set_focus(); }
+            st.account_status(false).await
+        }
+        "auth:signOut" => {
+            st.account.sign_out(&st.http, &st.account_server()?).await;
+            st.account_status(false).await
+        }
+        "billing:buy" => { st.account.billing(&st.http, &st.account_server()?, Some(id)).await?; json!(true) }
+        "billing:manage" => { st.account.billing(&st.http, &st.account_server()?, None).await?; json!(true) }
 
         "update:status" => st.update.status(st.store.lock().unwrap().skipped_version()),
         // Settings → Check for updates.
@@ -336,8 +385,10 @@ fn main() {
     let dir = data_dir();
     let imported = import::import_from_electron(&electron_dir(), &dir);
     if let Some(note) = &imported { eprintln!("{note}"); }
+    let store = store::Store::new(&dir, builtin_key());
+    let account = account::SigilAccount::new(&dir, store.builtin_server().as_ref());
     let state = Arc::new(AppState {
-        store: Mutex::new(store::Store::new(&dir, builtin_key())),
+        store: Mutex::new(store),
         emblems: emblems::Emblems::new(&dir),
         pros: Arc::new(pros::ProDirectory::new(&dir, http.clone())),
         http,
@@ -348,6 +399,7 @@ fn main() {
         update: update::Updater::default(),
         tracker: tracker::Tracker::new(&dir),
         overlay: overlay::OverlayServer::default(),
+        account,
     });
 
     tauri::Builder::default()

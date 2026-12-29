@@ -87,7 +87,11 @@ test('passes Riot errors and Retry-After through', async () => {
 test('config: env vars override config.json; SERVER_PORT works', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lamks-'));
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ riotApiKey: 'RGAPI-file', accessCodes: ['a', 'b'], port: 3000 }));
-  assert.deepEqual(loadConfig({}, dir), { riotApiKey: 'RGAPI-file', accessCodes: ['a', 'b'], port: 3000, host: '0.0.0.0', updatesDir: path.join(dir, 'updates'), verifyKey: null, minRustVersion: null, warnings: [] });
+  const { accounts, usersFile, ...rest } = loadConfig({}, dir);
+  assert.deepEqual(rest, { riotApiKey: 'RGAPI-file', accessCodes: ['a', 'b'], port: 3000, host: '0.0.0.0', updatesDir: path.join(dir, 'updates'), verifyKey: null, minRustVersion: null, warnings: [] });
+  assert.equal(usersFile, path.join(dir, 'users.json'));
+  assert.equal(accounts.freeSlots, 3);
+  assert.equal(accounts.requireAccount, false);
   const c = loadConfig({ RIOT_API_KEY: 'RGAPI-env', ACCESS_CODES: 'x, y', SERVER_PORT: '25565' }, dir);
   assert.equal(c.riotApiKey, 'RGAPI-env');
   assert.deepEqual(c.accessCodes, ['x', 'y']);

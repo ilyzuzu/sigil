@@ -67,6 +67,15 @@
         <h3>Settings</h3>
         <button type="button" class="btn ghost small dialog-x" id="closeSettings" title="Close" aria-label="Close settings">✕</button>
       </div>
+      <fieldset class="sigil-account hidden" id="accountSection">
+        <legend>Sigil account</legend>
+        <div class="btn-row"><span id="accountName"></span><span class="grow"></span><button type="button" class="btn small" id="signOut">Sign out</button></div>
+        <div class="slot-meter"><div class="slot-fill" id="slotFill"></div></div>
+        <p class="hint" id="slotText"></p>
+        <div class="slot-packs" id="slotPacks"></div>
+        <div class="btn-row hidden" id="manageRow"><button type="button" class="btn small" id="manageSlots">Manage subscription</button><button type="button" class="btn small ghost" id="refreshSlots">↻ Refresh slots</button></div>
+        <p class="hint" id="billingHint"></p>
+      </fieldset>
       <fieldset class="conn" id="connSection">
         <legend>Riot API connection</legend>
         <label class="radio" id="builtinOption"><input type="radio" name="apiMode" value="builtin"> Built-in key <span class="muted">(ready to go, nothing to set up)</span></label>
@@ -232,6 +241,25 @@
       </div>
     </form>
   </dialog>
+
+  <!-- Sign in to Sigil (builds whose server offers Sigil accounts) -->
+  <div id="authGate" class="auth-gate hidden">
+    <div class="auth-card">
+      <img class="auth-icon" src="sigil-icon.png" alt="">
+      <h2 id="authTitle">Sign in to Sigil</h2>
+      <p class="auth-sub" id="authSub">Your Sigil account keeps your account slots. Your League logins stay on this PC.</p>
+      <button type="button" class="btn discord-btn hidden" id="authDiscord"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="authDiscordPath"/></svg><span>Sign in with Discord</span></button>
+      <div class="auth-or hidden" id="authOr"><span>or</span></div>
+      <form id="authForm" class="auth-form">
+        <label>Email <input name="email" type="email" required autocomplete="username" spellcheck="false"></label>
+        <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+        <p class="error" id="authError"></p>
+        <button type="submit" class="btn primary" id="authSubmit">Sign in</button>
+      </form>
+      <p class="auth-switch"><span id="authSwitchText">No Sigil account yet?</span> <button type="button" class="link-btn" id="authSwitch">Create one</button></p>
+      <button type="button" class="link-btn hidden" id="authRetry">Try again</button>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
   <script src="tauri-api.js"></script>

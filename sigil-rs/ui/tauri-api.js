@@ -33,6 +33,13 @@
     liveGame: (id) => call('accounts:live', id),
     apexCutoffs: (platform, queue) => call('ladder:cutoffs', platform, queue),
     copy: (id, field) => call('accounts:copy', id, field),
+    // Sigil account: sign-in and League account slots.
+    authStatus: (refresh) => call('auth:status', !!refresh),
+    signIn: (mode, email, password) => call('auth:signIn', { mode, email, password }),
+    signInDiscord: () => call('auth:discord'),
+    signOut: () => call('auth:signOut'),
+    buySlots: (pack) => call('billing:buy', pack),
+    manageSlots: () => call('billing:manage'),
     updateStatus: () => call('update:status'),
     installUpdate: () => call('update:install'),
     openReleases: () => call('update:openReleases'),

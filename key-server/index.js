@@ -31,6 +31,8 @@
 //                     or switch. Updates are always served.
 
 const http = require('http');
+const https = require('https');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -72,6 +74,9 @@ function loadConfig(env = process.env, dir = __dirname, cwd = null) {
     // Sigil accounts (sign-in, slots, paid slots): see accounts.js
     accounts: accountConfig(env, file),
     usersFile: path.resolve(dir, env.USERS_FILE || file.usersFile || 'users.json'),
+    // HTTPS on the same port (e.g. a Cloudflare Origin Certificate, for SSL mode "Full (strict)").
+    tlsCert: path.resolve(dir, env.TLS_CERT || file.tlsCert || 'origin-cert.pem'),
+    tlsKey: path.resolve(dir, env.TLS_KEY || file.tlsKey || 'origin-key.pem'),
     warnings,
   };
 }
@@ -322,6 +327,42 @@ function readJson(req, limit = 8192) {
   });
 }
 
+/**
+ * Serves plain http and, when a certificate is given, HTTPS on the same port:
+ * a TLS handshake starts with byte 0x16, anything else is plain http. So the
+ * old http://<ip>:<port> keeps working for Sigil versions people already have,
+ * while Cloudflare (SSL mode "Full (strict)") talks HTTPS to it.
+ */
+function listenBoth(server, tls) {
+  if (!tls) return server;
+  const secure = https.createServer(tls);
+  for (const fn of server.listeners('request')) secure.on('request', fn);
+  const front = net.createServer((socket) => {
+    socket.once('data', (first) => {
+      socket.pause();
+      socket.unshift(first);
+      (first[0] === 0x16 ? secure : server).emit('connection', socket);
+      process.nextTick(() => socket.resume());
+    });
+    socket.on('error', () => socket.destroy());
+  });
+  front.close = ((close) => (cb) => { server.close(); secure.close(); return close(cb); })(front.close.bind(front));
+  return front;
+}
+
+/** { cert, key } when both certificate files are there, else null. */
+function loadTls(config, log = console.log) {
+  if (!config.tlsCert || !config.tlsKey || !fs.existsSync(config.tlsCert) || !fs.existsSync(config.tlsKey)) return null;
+  try {
+    const tls = { cert: fs.readFileSync(config.tlsCert), key: fs.readFileSync(config.tlsKey) };
+    require('tls').createSecureContext(tls); // fails early on a bad pair
+    return tls;
+  } catch (e) {
+    log(`[warn] origin-cert.pem / origin-key.pem can't be used (${e.message}); serving plain http only.`);
+    return null;
+  }
+}
+
 // ---- app updates ----
 // Only plain file names straight inside the updates folder: no subfolders, no
 // dot files, so nothing else on the server can be read. Key files (.pem) are
@@ -373,14 +414,17 @@ if (require.main === module) {
   for (const w of config.warnings) console.log(`[warn] ${w}`);
   let server;
   try { server = createServer(config); } catch (e) { console.error(e.message); process.exit(1); }
+  const tls = loadTls(config);
+  server = listenBoth(server, tls);
   server.listen(config.port, config.host, () => {
+    if (tls) console.log('HTTPS is on (origin-cert.pem), on the same port as plain http.');
     console.log(`League Account Manager key server v${VERSION} listening on ${config.host}:${config.port}`);
     console.log(`${config.accessCodes.length} access code(s) loaded. Put http://<this server's address>:${config.port} in the app's Settings.`);
     const signer = signingKey(config.verifyKey);
     if (signer.key) console.log(`Verify is on (key ${signer.keyId}).`);
     const a = config.accounts;
     console.log(`Sigil accounts: ${a.freeSlots} free slot(s), sign-in ${a.requireAccount ? 'required' : 'optional'}, Discord ${a.discordClientId && a.discordClientSecret ? 'on' : 'off'}, paid slots ${a.stripeSecretKey && a.publicUrl && a.slotPacks.length ? `on (${a.slotPacks.length} pack(s))` : 'off'}.`);
-    if (a.requireAccount && !/^https:/.test(a.publicUrl)) console.log('[warn] Passwords and sessions travel over plain http. Put the server behind HTTPS (see README) before asking people to sign in.');
+    if (a.requireAccount && !tls) console.log('[warn] No origin-cert.pem/origin-key.pem: sign-in sessions travel over plain http. Add a Cloudflare Origin Certificate (see README) before release.');
     if (config.minRustVersion) console.log(`Only Sigil-Rust ${config.minRustVersion} or newer may use the server (minRustVersion).`);
     if (config.updatesDir && fs.existsSync(path.join(config.updatesDir, 'verify-key.pem'))) {
       console.log(`[warn] verify-key.pem is in the updates folder. Move it next to index.js (it's never served, but it doesn't belong there).`);
@@ -395,4 +439,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, loadConfig, codeOk, updateInfo, makeStamp, readStamp, signingKey, refusal, VERIFY_ICON };
+module.exports = { listenBoth, loadTls, createServer, loadConfig, codeOk, updateInfo, makeStamp, readStamp, signingKey, refusal, VERIFY_ICON };

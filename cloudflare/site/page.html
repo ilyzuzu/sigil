@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sigil · League of Legends account manager</title>
+<meta name="description" content="Sigil keeps all your League of Legends accounts in one place: logins saved and encrypted, ranks at a glance and a stream tracker for OBS.">
+<link rel="icon" type="image/png" href="/favicon.png">
+<meta property="og:title" content="Sigil">
+<meta property="og:description" content="All your League of Legends accounts in one place.">
+<meta property="og:image" content="/icon.webp">
+<style>
+@font-face { font-family: Cinzel; font-weight: 700; font-display: swap; src: url(/cinzel.woff2) format("woff2"); }
+:root { --bg: #060709; --panel: #0d0f13; --line: #23272f; --text: #eceff3; --muted: #8c929c; --silver: #d5dae1; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: radial-gradient(1200px 600px at 50% -10%, #1a1e26 0%, var(--bg) 60%) fixed, var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; min-height: 100vh; }
+main { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 72px 24px 40px; }
+.logo { width: 168px; height: 168px; filter: drop-shadow(0 12px 40px rgba(213, 218, 225, .18)); animation: rise .8s ease-out both; }
+h1 { font-family: Cinzel, serif; font-size: clamp(44px, 8vw, 72px); letter-spacing: 6px; margin: 18px 0 4px; color: var(--silver); animation: rise .8s .08s ease-out both; }
+.tagline { font-size: 19px; color: var(--muted); margin: 0 0 32px; animation: rise .8s .16s ease-out both; }
+.download { display: inline-flex; align-items: center; gap: 10px; padding: 15px 30px; border-radius: 12px; background: linear-gradient(180deg, #f1f4f8, #c9d1db); color: #0b0d11; font-weight: 700; font-size: 17px; text-decoration: none; box-shadow: 0 8px 30px rgba(201, 209, 219, .18); transition: transform .15s, box-shadow .15s; animation: rise .8s .24s ease-out both; }
+.download:hover { transform: translateY(-2px); box-shadow: 0 12px 38px rgba(201, 209, 219, .28); }
+.download svg { width: 20px; height: 20px; }
+.meta { margin-top: 12px; font-size: 13px; color: var(--muted); animation: rise .8s .3s ease-out both; }
+.about { max-width: 640px; margin: 56px auto 0; color: #c3c8d0; font-size: 17px; animation: rise .8s .36s ease-out both; }
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; max-width: 860px; width: 100%; margin: 36px auto 0; text-align: left; animation: rise .8s .42s ease-out both; }
+.feature { background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+.feature b { display: block; color: var(--silver); margin-bottom: 4px; }
+.feature span { color: var(--muted); font-size: 14px; }
+.feature { position: relative; cursor: default; transition: border-color .2s, background .2s; }
+.feature.has-peek::after { content: ""; position: absolute; top: 14px; right: 14px; width: 7px; height: 7px; border-radius: 50%; background: #c9d1db; opacity: .35; }
+.feature.has-peek:hover, .feature.has-peek.open { border-color: #3a404b; background: color-mix(in srgb, #14171d 90%, transparent); }
+.peek { position: absolute; left: 50%; bottom: calc(100% + 14px); width: min(460px, 92vw); transform: translateX(-50%) translateY(8px) scale(.97); transform-origin: 50% 100%; opacity: 0; pointer-events: none; transition: opacity .22s ease, transform .22s ease; z-index: 5; background: #0d0f13; border: 1px solid #2a2e36; border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,.6); overflow: hidden; }
+.feature:hover .peek, .feature.open .peek { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+.peek .viewport { overflow: hidden; aspect-ratio: 16 / 10; background: #060709; }
+.peek .track { display: flex; height: 100%; transition: transform .6s cubic-bezier(.65,0,.35,1); }
+.peek .track img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; display: block; }
+.peek .cap { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; font-size: 13px; color: #c3c8d0; }
+.peek .dots { display: flex; gap: 6px; flex: none; }
+.peek .dots i { width: 6px; height: 6px; border-radius: 50%; background: #3a404b; transition: background .3s, width .3s; }
+.peek .dots i.on { background: #d5dae1; width: 16px; border-radius: 3px; }
+.features .feature:first-child .peek { left: 0; transform: translateY(8px) scale(.97); transform-origin: 20% 100%; }
+.features .feature:first-child:hover .peek, .features .feature:first-child.open .peek { transform: none; }
+@media (hover: none), (max-width: 720px) {
+  .feature.has-peek { cursor: pointer; display: flex; flex-direction: column; }
+  .feature .peek, .feature:hover .peek, .feature.open .peek, .features .feature:first-child .peek, .features .feature:first-child:hover .peek { position: static; width: auto; transform: none; margin: 12px -6px -6px; display: none; opacity: 1; pointer-events: auto; box-shadow: none; order: 3; }
+  .feature.open .peek, .features .feature:first-child.open .peek { display: block; }
+}
+footer { padding: 28px 24px; text-align: center; color: #5d636d; font-size: 12px; line-height: 1.5; }
+footer p { max-width: 720px; margin: 6px auto; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="/icon.webp" alt="Sigil">
+  <h1>SIGIL</h1>
+  <p class="tagline">All your League of Legends accounts in one place.</p>
+  <a class="download" href="/download">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+    Download for Windows
+  </a>
+  <div class="meta">__VERSION__ · Free · No install needed · Updates itself</div>
+
+  <p class="about">Sigil is an account manager for League of Legends. Save every login once and copy it with one click when you need it. Your passwords stay encrypted on your own PC. See every account's rank and LP at a glance, and show your live rank on stream with a tracker box for OBS.</p>
+
+  <div class="features">
+    <div class="feature has-peek" tabindex="0"><div class="peek" aria-hidden="true" data-caps="Copy a login with one click. The clipboard clears itself.|Save each account once: Riot ID, login and notes."><div class="viewport"><div class="track"><img src="/shots/login-1.webp" alt="Copy a login with one click. The clipboard clears itself." loading="lazy" width="1200" height="750"><img src="/shots/login-2.webp" alt="Save each account once: Riot ID, login and notes." loading="lazy" width="1200" height="750"></div></div><div class="cap"><span></span><span class="dots"></span></div></div><b>Every login, saved</b><span>All your logins in one place, copied with one click.</span></div>
+    <div class="feature has-peek" tabindex="0"><div class="peek" aria-hidden="true" data-caps="Solo/Duo and Flex, with LP and win rate.|All your accounts side by side."><div class="viewport"><div class="track"><img src="/shots/ranks-1.webp" alt="Solo/Duo and Flex, with LP and win rate." loading="lazy" width="1200" height="750"><img src="/shots/ranks-2.webp" alt="All your accounts side by side." loading="lazy" width="1200" height="750"></div></div><div class="cap"><span></span><span class="dots"></span></div></div><b>Ranks at a glance</b><span>Rank, LP, W/L, level and icon for every account.</span></div>
+    <div class="feature has-peek" tabindex="0"><div class="peek" aria-hidden="true" data-caps="Card layout|Profile layout|Bar layout"><div class="viewport"><div class="track"><img src="/shots/tracker-1.webp" alt="Card layout" loading="lazy" width="1200" height="750"><img src="/shots/tracker-2.webp" alt="Profile layout" loading="lazy" width="1200" height="750"><img src="/shots/tracker-3.webp" alt="Bar layout" loading="lazy" width="1200" height="750"></div></div><div class="cap"><span></span><span class="dots"></span></div></div><b>Stream tracker</b><span>A live rank box for OBS, styled your way.</span></div>
+    <div class="feature"><b>Stays on your PC</b><span>Passwords are encrypted with Windows itself.</span></div>
+  </div>
+</main>
+<footer>
+  <p>Sign in with Discord to use Sigil. 3 account slots are free.</p>
+  <p>Sigil isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+</footer>
+<script>
+document.querySelectorAll('.feature.has-peek').forEach((card) => {
+  const peek = card.querySelector('.peek');
+  const track = peek.querySelector('.track');
+  const caps = peek.dataset.caps.split('|');
+  const cap = peek.querySelector('.cap span');
+  const dots = peek.querySelector('.dots');
+  dots.innerHTML = caps.map(() => '<i></i>').join('');
+  let i = 0, timer = null;
+  const show = (n) => {
+    i = (n + caps.length) % caps.length;
+    track.style.transform = `translateX(${-i * 100}%)`;
+    cap.textContent = caps[i];
+    dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
+  };
+  const start = () => { stop(); show(0); timer = setInterval(() => show(i + 1), 2200); };
+  const stop = () => { clearInterval(timer); timer = null; };
+  show(0);
+  card.addEventListener('mouseenter', start);
+  card.addEventListener('mouseleave', stop);
+  card.addEventListener('focus', start);
+  card.addEventListener('blur', () => { stop(); card.classList.remove('open'); });
+  card.addEventListener('click', () => {
+    if (matchMedia('(hover: hover) and (min-width: 721px)').matches) return;
+    const open = !card.classList.contains('open');
+    document.querySelectorAll('.feature.open').forEach((c) => c.classList.remove('open'));
+    if (open) { card.classList.add('open'); start(); } else stop();
+  });
+});
+</script>
+</body>
+</html>

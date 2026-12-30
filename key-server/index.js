@@ -178,6 +178,11 @@ const PATHS = [
 const QUERY_OK = /^(start=\d{1,4}&count=\d{1,3})?$/;
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
+const HOME_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sigil</title>
+<style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#0e1014;color:#e8e9ee;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{text-align:center;padding:24px;max-width:420px}h1{font-size:28px;margin:0 0 8px;letter-spacing:.5px}p{color:#9aa0aa;margin:0}</style></head>
+<body><main><h1>Sigil</h1><p>This address serves Sigil, the League of Legends account manager, and its stream tracker boxes. There's nothing to see here in a browser.</p></main></body></html>`;
+
 function isLoopback(addr) {
   return /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''));
 }
@@ -278,7 +283,12 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
       const url = new URL(req.url, 'http://x');
       const postOk = req.method === 'POST' && /^\/(auth|billing|box-push)\//.test(url.pathname);
       if (req.method !== 'GET' && !postOk && !(req.method === 'HEAD' && url.pathname.startsWith('/updates/'))) return send(res, 405, { error: 'Only GET is allowed' });
-      if (url.pathname === '/' || url.pathname === '/health') {
+      // Someone typing the address in a browser gets a small page, not the server's details.
+      if (url.pathname === '/') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'max-age=300', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+        return res.end(HOME_PAGE);
+      }
+      if (url.pathname === '/health') {
         const u = config.updatesDir ? updateInfo(config.updatesDir) : null;
         return send(res, 200, {
           ok: true, service: 'league-account-manager key server', version: VERSION,

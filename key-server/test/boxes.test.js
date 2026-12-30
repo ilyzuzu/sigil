@@ -78,3 +78,16 @@ test('a box without news for 10 minutes is gone', () => {
   t = 9 * 60 * 1000; assert.equal(ask(), 200);
   t = 11 * 60 * 1000; assert.equal(ask(), 404);
 });
+
+test('the bare address shows a small page, not the server details', async () => {
+  const { server, base } = await start();
+  try {
+    const r = await fetch(`${base}/`);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /text\/html/);
+    const t = await r.text();
+    assert.match(t, /Sigil/);
+    assert.doesNotMatch(t, /verifyKeyId|version/);
+    assert.equal((await (await fetch(`${base}/health`)).json()).ok, true);
+  } finally { server.close(); }
+});

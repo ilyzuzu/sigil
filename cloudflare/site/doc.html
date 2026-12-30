@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}} · Sigil</title>
+<meta name="description" content="{{DESC}}">
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+@font-face { font-family: Cinzel; font-weight: 700; font-display: swap; src: url(/cinzel.woff2) format("woff2"); }
+:root { --bg: #060709; --panel: #0d0f13; --line: #23272f; --text: #eceff3; --muted: #8c929c; --silver: #d5dae1; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: radial-gradient(1200px 600px at 50% -10%, #1a1e26 0%, var(--bg) 60%) fixed, var(--bg); color: var(--text); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; min-height: 100vh; }
+a { color: var(--silver); }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 960px; width: 100%; margin: 0 auto; padding: 22px 24px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--silver); font-family: Cinzel, serif; font-size: 22px; letter-spacing: 3px; }
+.brand img { width: 36px; height: 36px; }
+header nav { display: flex; gap: 18px; font-size: 14px; }
+header nav a { color: var(--muted); text-decoration: none; }
+header nav a:hover, header nav a.on { color: var(--silver); }
+main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 24px 48px; }
+main.wide { max-width: 900px; }
+h1 { font-family: Cinzel, serif; color: var(--silver); font-size: clamp(32px, 6vw, 44px); letter-spacing: 3px; margin: 12px 0 4px; }
+h2 { color: var(--silver); font-size: 19px; margin: 32px 0 6px; }
+p, li { color: #c3c8d0; }
+ul { padding-left: 22px; }
+.updated { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
+.lead { font-size: 18px; color: #c3c8d0; }
+.center { text-align: center; }
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin: 32px 0 12px; }
+.plan { background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 16px; padding: 26px; display: flex; flex-direction: column; text-align: left; }
+.plan.plus { border-color: #3a404b; background: linear-gradient(180deg, #14171d, #0d0f13); }
+.plan h3 { margin: 0; color: var(--silver); font-size: 20px; display: flex; align-items: center; gap: 10px; }
+.pill { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #0b0d11; background: #c9d1db; border-radius: 999px; padding: 2px 9px; }
+.price { font-size: 42px; font-weight: 800; color: var(--text); margin: 14px 0 0; line-height: 1.1; }
+.price small { font-size: 16px; font-weight: 500; color: var(--muted); }
+.billing { color: var(--muted); font-size: 14px; margin: 4px 0 16px; }
+.plan ul { list-style: none; padding: 0; margin: 0 0 22px; flex: 1; }
+.plan li { padding: 6px 0 6px 26px; position: relative; }
+.plan li::before { content: ""; position: absolute; left: 2px; top: 13px; width: 12px; height: 7px; border-left: 2px solid #c9d1db; border-bottom: 2px solid #c9d1db; transform: rotate(-45deg); }
+.btn { display: block; text-align: center; padding: 13px 18px; border-radius: 12px; font-weight: 700; text-decoration: none; }
+.btn.light { background: linear-gradient(180deg, #f1f4f8, #c9d1db); color: #0b0d11; }
+.btn.dim { border: 1px solid #3a404b; color: var(--muted); cursor: default; }
+.note { color: var(--muted); font-size: 14px; text-align: center; }
+footer { padding: 28px 24px; text-align: center; color: #5d636d; font-size: 12px; line-height: 1.5; }
+footer p { max-width: 720px; margin: 6px auto; }
+.links { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; margin-bottom: 10px; }
+.links a { color: #8c929c; text-decoration: none; }
+.links a:hover { color: var(--silver); }
+@media (max-width: 560px) { header { flex-direction: column; gap: 10px; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/icon.webp" alt="">SIGIL</a>
+  <nav><a href="/">Home</a><a href="/pricing" data-p="pricing">Pricing</a><a href="/download">Download</a></nav>
+</header>
+<main class="{{CLASS}}">
+{{BODY}}
+</main>
+{{FOOTER}}
+</body>
+</html>

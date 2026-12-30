@@ -49,6 +49,10 @@ h1 { font-family: Cinzel, serif; font-size: clamp(44px, 8vw, 72px); letter-spaci
 }
 footer { padding: 28px 24px; text-align: center; color: #5d636d; font-size: 12px; line-height: 1.5; }
 footer p { max-width: 720px; margin: 6px auto; }
+footer a { color: #8c929c; }
+.links { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; margin-bottom: 10px; }
+.links a { text-decoration: none; }
+.links a:hover { color: var(--silver); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -74,7 +78,8 @@ footer p { max-width: 720px; margin: 6px auto; }
   </div>
 </main>
 <footer>
-  <p>Sign in with Discord to use Sigil. 3 account slots are free.</p>
+  <div class="links"><a href="/pricing">Pricing</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a><a href="/privacy">Privacy</a></div>
+  <p>Sign in with Discord to use Sigil. 3 account slots are free, and <a href="/pricing">Sigil Plus</a> gives unlimited slots.</p>
   <p>Sigil isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
 </footer>
 <script>

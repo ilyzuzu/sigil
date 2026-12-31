@@ -9,3 +9,5 @@ sigil-rs/builtin-key.txt
 key-server/config.json
 key-server/verify-key.pem
 *.pem
+key-server/users.json
+key-server/users.json.tmp

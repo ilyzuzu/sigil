@@ -67,6 +67,37 @@ Sigil-Rust asks `/verify?platform=<region>&puuid=<id>` (with the access code) wh
 - **Keep `verify-key.pem` secret.** Anyone with it could sign stamps. Don't put it in `updates/` (the server never serves `.pem` files anyway). A new key needs a new Sigil-Rust release, because the public key is built into the app.
 - Apps send `X-Sigil-App` (`rust/<version>` or `electron/<version>`). With `minRustVersion` set, older Sigil-Rust and the old Electron Sigil get a message to update or switch instead of Riot data; `/updates` and `/health` stay open to everyone.
 
+## Stream tracker boxes on the server (1.5.0)
+
+Sigil keeps doing the tracking on the streamer's PC, and sends each tracker box (its look and data) to the server every few seconds while it changes (`POST /box-push/<token>`, with the access code and the install's own box key). The server shows the latest copy at `/box/<token>`, so the OBS link is `https://tracker.sigilapp.net/box/…`: it works on any PC and over HTTPS, as long as Sigil is open. Boxes are kept in memory only (a restart just waits for Sigil's next push) and dropped after 10 minutes without updates (a closed Sigil, or an old link after "New link"). The first push claims a box with that install's key, so nobody else can overwrite it.
+
+- **Files:** copy Sigil's `overlay/overlay.html` and `overlay/assets/*.webp` into an `overlay` folder next to `index.js`. Without them the box routes are off and Sigil keeps local links.
+- **Address:** `"boxUrl": "https://tracker.sigilapp.net"` in `config.json` (or `BOX_URL`) is what Sigil shows. Point that hostname at this server (the tunnel route for `tracker.sigilapp.net` → `http://localhost:25597`).
+- The separate LoL Rank Tracker is no longer needed for this.
+
+## Sigil accounts and account slots (1.5.0)
+Sigil-Rust (with this server built in) asks people to sign in with **Discord** before they can use it. Discord is the only way in, so extra free slots take extra Discord accounts. Each Sigil account has a number of **League account slots** (3 free), and more slots can be bought as a monthly subscription through Stripe. The League logins themselves never leave the PC; the server only knows the Sigil account and its slots.
+
+Accounts live in `Sigil/users.json` next to `index.js` (the Discord id and name, and only a hash of each session). **Back it up, and never put it in `updates/`.** To give someone extra slots by hand, stop the server, add `"bonusSlots": 5` to their entry in `users.json`, and start it again.
+
+Settings in `config.json` (all optional):
+
+| Setting | config.json | Env var | Default |
+|---|---|---|---|
+| Free slots per Sigil account | `freeSlots` | `FREE_SLOTS` | `3` |
+| Riot data and Verify only for signed-in Sigil accounts | `requireAccount` | `REQUIRE_ACCOUNT` | `false` |
+| Discord app's Client ID / Client Secret | `discordClientId` / `discordClientSecret` | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | off |
+| Discord redirect (must match the Discord app) | `discordRedirectUri` | `DISCORD_REDIRECT_URI` | `http://127.0.0.1:53134/discord` |
+| Stripe secret key | `stripeSecretKey` | `STRIPE_SECRET_KEY` | off |
+| This server's public address (Stripe sends people back here) | `publicUrl` | `PUBLIC_URL` | none |
+| Slot packs: `[{ "id": "plus5", "slots": 5, "price": "price_…", "label": "+5 slots · €2/month" }]` | `slotPacks` | | none |
+
+- **Rolling out:** with `requireAccount` left `false`, older Sigil versions keep working and only new builds ask to sign in. Turn it on (together with `minRustVersion`) once everyone has the new version, so the sign-in can't be skipped by using an old build.
+- **Discord** (needed, there's no other way to sign in): on [discord.com/developers/applications](https://discord.com/developers/applications) open the Sigil application (the one that built the Discord server works; its bot token isn't used), open **OAuth2**, add the redirect `http://127.0.0.1:53134/discord` and copy the Client ID and Client Secret into `config.json`. Sigil opens Discord in the browser and catches the answer on that address on the PC itself; the secret stays on the server.
+- **Paid slots:** in Stripe make a product per pack with a **recurring** price and put its price id (`price_…`) in `slotPacks`. Set `publicUrl` to this server's address. Sigil opens Stripe's checkout in the browser; the server asks Stripe which subscriptions are active (no webhook needed), and cancelled ones stop counting. Turn on the [customer portal](https://dashboard.stripe.com/settings/billing/portal) so people can cancel under **Manage subscription**. Prices are set in Stripe, not here. Riot's [developer policies](https://developer.riotgames.com/policies/general) allow subscriptions as long as there's a free tier and the product is registered (Approved or Acknowledged) on the Developer Portal.
+- People who already have more League accounts than slots keep them all; they just can't add new ones until they delete some or get more slots.
+- **HTTPS (api.sigilapp.net):** `https://api.sigilapp.net` runs through a free **Cloudflare Tunnel** (`sigil-kinetic`, public hostname `api.sigilapp.net` → `http://localhost:25597`). `launch.js` on Kinetic starts `cloudflared` next to the key server and reads the tunnel token from `cloudflared-token.txt` (secret, never commit or paste it; `launch.js.bak` is the version without the tunnel). cloudflared connects out to Cloudflare over an encrypted link, so the whole way is HTTPS, there's no request limit, and no port needs to be open. The old `http://<ip>:25597` address keeps working for older Sigil versions. Tunnel requests reach the server from loopback, so the server takes the visitor address from `CF-Connecting-IP` for loopback connections only (rate limits stay per visitor). Fallback: `cloudflare/sigil-api-worker.js` (kept, with no route) can forward to a DNS-only origin record instead; that needs `proxySecret`/`PROXY_SECRET` and leaves the last hop plain http, and the free plan caps it at 100,000 requests a day. `origin-cert.pem`/`origin-key.pem` next to `index.js` additionally turn on HTTPS on the same port, for setups that can use it.
+
 ## When to touch it again
 - **New Riot key:** edit `riotApiKey` in `Sigil/config.json`, restart the server. The app needs no change. (A Personal API key doesn't expire; a development key does every 24 h.)
 - **Give a friend access:** add another code to `accessCodes`, restart. Remove it to revoke.

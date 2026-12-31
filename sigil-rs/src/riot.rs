@@ -130,7 +130,10 @@ impl Client {
         let mut attempt = 0;
         loop {
             let mut req = self.http.get(&url).header(header, &value);
-            if self.opts.server.is_some() { req = req.header("X-Sigil-App", APP_TAG); }
+            if let Some(s) = &self.opts.server {
+                req = req.header("X-Sigil-App", APP_TAG);
+                if let Some(t) = crate::account::session_for(&s.url) { req = req.header("X-Sigil-Session", t); }
+            }
             let res = match req.send().await {
                 Ok(r) => r,
                 Err(e) => {
@@ -528,6 +531,7 @@ pub async fn verify_account(http: &reqwest::Client, server: &ServerOpts, puuid: 
     let res = http
         .get(format!("{}/verify?platform={}&puuid={}", server.url, enc(platform), enc(puuid)))
         .header("Authorization", format!("Bearer {}", server.code))
+        .header("X-Sigil-Session", crate::account::session_for(&server.url).unwrap_or_default())
         .header("X-Sigil-App", APP_TAG)
         .send()
         .await

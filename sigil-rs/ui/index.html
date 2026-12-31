@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src 'self' lam-emblem: http://lam-emblem.localhost http://lam-bg.localhost https://ddragon.leagueoflegends.com https://raw.communitydragon.org lam-bg: data:; media-src 'self' lam-bg: http://lam-bg.localhost; script-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'">
+        content="default-src 'self'; img-src 'self' lam-emblem: http://lam-emblem.localhost http://lam-bg.localhost https://ddragon.leagueoflegends.com https://raw.communitydragon.org https://cdn.discordapp.com lam-bg: data:; media-src 'self' lam-bg: http://lam-bg.localhost; script-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'">
   <title>Sigil</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -13,13 +13,30 @@
   <div id="bgDim" class="bg-dim"></div>
   <header class="topbar">
     <div class="brand"><img class="brand-icon" src="sigil-icon.png" alt=""><span class="brand-name">Sigil</span><span class="brand-version" id="brandVersion"></span></div>
-    <div class="summary" id="summary"></div>
     <div class="actions">
       <input id="search" type="search" placeholder="Filter accounts…">
       <button id="refreshAll" class="btn">Refresh all</button>
       <button id="addBtn" class="btn primary">+ Add account</button>
+    </div>
+    <span class="grow"></span>
+    <div class="actions">
       <button id="appearanceBtn" class="btn ghost" title="Appearance">🎨</button>
       <button id="settingsBtn" class="btn ghost" title="Settings">⚙</button>
+      <div class="profile-wrap">
+        <button id="profileBtn" class="profile-btn hidden" type="button" aria-haspopup="menu"><img id="profileImg" alt=""></button>
+        <div id="profileMenu" class="profile-menu hidden" role="menu">
+          <div class="pm-head">
+            <img id="pmImg" alt="">
+            <div class="pm-names"><div class="pm-name" id="pmName"></div><div class="pm-sub">Signed in with Discord</div></div>
+          </div>
+          <div class="pm-slots">
+            <div class="pm-slots-row"><span>Account slots</span><b id="pmSlots"></b></div>
+            <div class="slot-meter"><div class="slot-fill" id="pmFill"></div></div>
+          </div>
+          <button type="button" class="pm-item" id="pmGetMore" role="menuitem">Get more slots</button>
+          <button type="button" class="pm-item danger" id="pmSignOut" role="menuitem">Sign out</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -67,6 +84,15 @@
         <h3>Settings</h3>
         <button type="button" class="btn ghost small dialog-x" id="closeSettings" title="Close" aria-label="Close settings">✕</button>
       </div>
+      <fieldset class="sigil-account hidden" id="accountSection">
+        <legend>Sigil account</legend>
+        <div class="btn-row"><span id="accountName"></span><span class="grow"></span><button type="button" class="btn small" id="signOut">Sign out</button></div>
+        <div class="slot-meter"><div class="slot-fill" id="slotFill"></div></div>
+        <p class="hint" id="slotText"></p>
+        <div class="slot-packs" id="slotPacks"></div>
+        <div class="btn-row hidden" id="manageRow"><button type="button" class="btn small" id="manageSlots">Manage subscription</button><button type="button" class="btn small ghost" id="refreshSlots">↻ Refresh slots</button></div>
+        <p class="hint" id="billingHint"></p>
+      </fieldset>
       <fieldset class="conn" id="connSection">
         <legend>Riot API connection</legend>
         <label class="radio" id="builtinOption"><input type="radio" name="apiMode" value="builtin"> Built-in key <span class="muted">(ready to go, nothing to set up)</span></label>
@@ -232,6 +258,32 @@
       </div>
     </form>
   </dialog>
+
+  <!-- All account slots in use -->
+  <dialog id="slotsDialog" class="slots-dialog">
+    <div class="unsaved-body">
+      <h3>Out of account slots</h3>
+      <p id="slotsText">You've used all your account slots.</p>
+      <div class="dialog-actions">
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-close>Close</button>
+        <button type="button" class="btn primary" id="slotsGetMore">Get more slots</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Sign in to Sigil (builds whose server offers Sigil accounts) -->
+  <div id="authGate" class="auth-gate hidden">
+    <div class="auth-card">
+      <img class="auth-icon" src="sigil-icon.png" alt="">
+      <h2 id="authTitle">Sign in to Sigil</h2>
+      <p class="auth-sub" id="authSub">Sign in with your Discord account. Your League logins stay encrypted on this PC.</p>
+      <button type="button" class="btn discord-btn" id="authDiscord"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="authDiscordPath"/></svg><span>Sign in with Discord</span></button>
+      <label class="auth-stay"><input type="checkbox" id="authStay" checked> Stay signed in</label>
+      <p class="error" id="authError"></p>
+      <button type="button" class="link-btn hidden" id="authRetry">Try again</button>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
   <script src="tauri-api.js"></script>

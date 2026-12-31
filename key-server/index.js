@@ -31,11 +31,15 @@
 //                     or switch. Updates are always served.
 
 const http = require('http');
+const https = require('https');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createAccounts, accountConfig } = require('./accounts');
+const { createBoxes } = require('./boxes');
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 // config.json or updates/ next to this file; if it isn't there but is still in
 // the folder the server was started from (the old layout, before the Sigil
@@ -68,6 +72,19 @@ function loadConfig(env = process.env, dir = __dirname, cwd = null) {
     updatesDir: updatesSetting ? path.resolve(dir, updatesSetting) : locate('updates', dir, cwd, warnings),
     verifyKey: String(verifyKey).replace(/\\n/g, '\n').trim() || null,
     minRustVersion: String(env.MIN_RUST_VERSION || file.minRustVersion || '').trim() || null,
+    // Sigil accounts (sign-in, slots, paid slots): see accounts.js
+    accounts: accountConfig(env, file),
+    usersFile: path.resolve(dir, env.USERS_FILE || file.usersFile || 'users.json'),
+    // Stream tracker boxes (boxes.js): Sigil's overlay page and artwork, and the
+    // public address Sigil shows for box links (e.g. https://tracker.sigilapp.net).
+    overlayDir: path.resolve(dir, env.OVERLAY_DIR || file.overlayDir || 'overlay'),
+    boxUrl: String(env.BOX_URL || file.boxUrl || '').trim().replace(/\/+$/, '') || null,
+    // HTTPS on the same port (e.g. a Cloudflare Origin Certificate, for SSL mode "Full (strict)").
+    // Shared with the Cloudflare Worker in front of the server (api.sigilapp.net),
+    // so the server can trust the visitor address it passes on.
+    proxySecret: String(env.PROXY_SECRET || file.proxySecret || '').trim() || null,
+    tlsCert: path.resolve(dir, env.TLS_CERT || file.tlsCert || 'origin-cert.pem'),
+    tlsKey: path.resolve(dir, env.TLS_KEY || file.tlsKey || 'origin-key.pem'),
     warnings,
   };
 }
@@ -161,6 +178,15 @@ const PATHS = [
 const QUERY_OK = /^(start=\d{1,4}&count=\d{1,3})?$/;
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
+const HOME_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sigil</title>
+<style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#0e1014;color:#e8e9ee;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{text-align:center;padding:24px;max-width:420px}h1{font-size:28px;margin:0 0 8px;letter-spacing:.5px}p{color:#9aa0aa;margin:0}</style></head>
+<body><main><h1>Sigil</h1><p>This address serves Sigil, the League of Legends account manager, and its stream tracker boxes. There's nothing to see here in a browser.</p></main></body></html>`;
+
+function isLoopback(addr) {
+  return /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''));
+}
+
 function codeOk(given, codes) {
   if (!given) return false;
   const g = sha(given);
@@ -198,6 +224,16 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
     res.end(JSON.stringify(body));
   }
 
+  // Sigil accounts. Without a users file (tests) everything is kept in memory.
+  const accountCfg = config.accounts || accountConfig({}, {});
+  const accounts = createAccounts(accountCfg, { file: config.usersFile || null, fetchImpl, log, send });
+  // Stream tracker boxes that Sigil sends here (see boxes.js).
+  const boxes = createBoxes(config.overlayDir ? { dir: config.overlayDir } : {});
+  const sendRaw = (res, status, type, body, cache) => {
+    res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    res.end(body);
+  };
+
   // { ok, iconId, stamp } when the account has the Ancient Golem on, { ok: false, iconId } when not.
   // Every answer carries X-Sigil-Verify, so the app can tell this server from one without /verify.
   async function verify(res, url, ip) {
@@ -232,20 +268,40 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
   }
 
   return http.createServer(async (req, res) => {
-    const ip = req.socket.remoteAddress;
+    // Behind the Cloudflare Worker every request comes from Cloudflare, so the
+    // rate limits use the visitor address the Worker passes on, but only when
+    // it also sends the shared secret (anyone could send the address header).
+    // Through the Cloudflare Tunnel every request comes from cloudflared on this
+    // same machine (loopback), which passes the visitor in CF-Connecting-IP;
+    // nobody outside can connect from loopback, so that header is trusted there.
+    let ip = req.socket.remoteAddress;
+    const fwd = String(req.headers['x-sigil-client-ip'] || '');
+    const cfIp = String(req.headers['cf-connecting-ip'] || '');
+    if (config.proxySecret && fwd && codeOk(String(req.headers['x-sigil-proxy'] || ''), [config.proxySecret])) ip = fwd.slice(0, 64);
+    else if (cfIp && isLoopback(ip)) ip = cfIp.slice(0, 64);
     try {
       const url = new URL(req.url, 'http://x');
-      if (req.method !== 'GET' && !(req.method === 'HEAD' && url.pathname.startsWith('/updates/'))) return send(res, 405, { error: 'Only GET is allowed' });
-      if (url.pathname === '/' || url.pathname === '/health') {
+      const postOk = req.method === 'POST' && /^\/(auth|billing|box-push)\//.test(url.pathname);
+      if (req.method !== 'GET' && !postOk && !(req.method === 'HEAD' && url.pathname.startsWith('/updates/'))) return send(res, 405, { error: 'Only GET is allowed' });
+      // Someone typing the address in a browser gets a small page, not the server's details.
+      if (url.pathname === '/') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'max-age=300', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+        return res.end(HOME_PAGE);
+      }
+      if (url.pathname === '/health') {
         const u = config.updatesDir ? updateInfo(config.updatesDir) : null;
         return send(res, 200, {
           ok: true, service: 'league-account-manager key server', version: VERSION,
           verify: !!signer.key, ...(signer.key ? { verifyKeyId: signer.keyId } : {}),
           ...(config.minRustVersion ? { minRustVersion: config.minRustVersion } : {}),
+          accounts: { required: accountCfg.requireAccount, freeSlots: accountCfg.freeSlots, discord: accounts.discordOn, billing: accounts.billingOn },
+          ...(boxes.available() ? { boxes: { url: config.boxUrl || null } } : {}),
           ...(u ? { updates: { app: u.app, rust: u.rust } } : {}),
         });
       }
       if (url.pathname.startsWith('/updates/')) return serveUpdate(req, res, url.pathname.slice('/updates/'.length), config.updatesDir, send);
+      if (req.method === 'GET' && accounts.handlePublic(req, res, url)) return;
+      if ((req.method === 'GET' || req.method === 'HEAD') && boxes.handlePublic(url.pathname, (st, b) => send(res, st, b), (...a) => sendRaw(res, ...a))) return;
 
       if (tooManyFails(ip)) return send(res, 429, { error: 'Too many wrong access codes, try again later' });
       const code = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -255,6 +311,25 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
       if (refused) return send(res, 426, { error: refused });
 
       if (url.pathname === '/check') return send(res, 200, { ok: true, version: VERSION });
+      if (/^\/(auth|billing)\//.test(url.pathname)) {
+        let body = {};
+        if (req.method === 'POST') {
+          try { body = await readJson(req); } catch (e) { return send(res, 400, { error: e.message }); }
+        }
+        if (await accounts.handle(req, res, url, body, ip)) return;
+        return send(res, 404, { error: 'Not found' });
+      }
+      const bp = url.pathname.match(/^\/box-push\/([^/]+)$/);
+      if (bp) {
+        if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
+        if (!boxes.available()) return send(res, 404, { error: 'This server has no tracker boxes' });
+        let body;
+        try { body = await readJson(req, boxes.MAX_BODY); } catch (e) { return send(res, 413, { error: e.message }); }
+        const [st, out] = boxes.push(bp[1], String(req.headers['x-sigil-box-key'] || ''), body);
+        return send(res, st, out);
+      }
+      // With requireAccount on, Riot data and Verify need a signed-in Sigil account.
+      if (accountCfg.requireAccount && !accounts.sessionUser(req)) return send(res, 401, { error: 'Sign in to Sigil to load stats', signedOut: true });
       if (url.pathname === '/verify') return await verify(res, url, ip);
 
       const m = url.pathname.match(/^\/riot\/([a-z0-9]+)(\/.*)$/);
@@ -278,6 +353,68 @@ function createServer(config, { fetchImpl = globalThis.fetch, log = console.log 
       if (!res.headersSent) send(res, 502, { error: 'Could not reach the Riot API' });
     }
   });
+}
+
+/** A small JSON request body (sign-in forms, slot purchases). */
+function readJson(req, limit = 8192) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        // answer first, then drop the rest (a much bigger body is cut off)
+        reject(new Error('Request too large'));
+        if (size > limit * 16) req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!size) return resolve({});
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+      } catch { reject(new Error('Body must be JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+/**
+ * Serves plain http and, when a certificate is given, HTTPS on the same port:
+ * a TLS handshake starts with byte 0x16, anything else is plain http. So the
+ * old http://<ip>:<port> keeps working for Sigil versions people already have,
+ * while Cloudflare (SSL mode "Full (strict)") talks HTTPS to it.
+ */
+function listenBoth(server, tls) {
+  if (!tls) return server;
+  const secure = https.createServer(tls);
+  for (const fn of server.listeners('request')) secure.on('request', fn);
+  const front = net.createServer((socket) => {
+    socket.once('data', (first) => {
+      socket.pause();
+      socket.unshift(first);
+      (first[0] === 0x16 ? secure : server).emit('connection', socket);
+      process.nextTick(() => socket.resume());
+    });
+    socket.on('error', () => socket.destroy());
+  });
+  front.close = ((close) => (cb) => { server.close(); secure.close(); return close(cb); })(front.close.bind(front));
+  return front;
+}
+
+/** { cert, key } when both certificate files are there, else null. */
+function loadTls(config, log = console.log) {
+  if (!config.tlsCert || !config.tlsKey || !fs.existsSync(config.tlsCert) || !fs.existsSync(config.tlsKey)) return null;
+  try {
+    const tls = { cert: fs.readFileSync(config.tlsCert), key: fs.readFileSync(config.tlsKey) };
+    require('tls').createSecureContext(tls); // fails early on a bad pair
+    return tls;
+  } catch (e) {
+    log(`[warn] origin-cert.pem / origin-key.pem can't be used (${e.message}); serving plain http only.`);
+    return null;
+  }
 }
 
 // ---- app updates ----
@@ -331,11 +468,17 @@ if (require.main === module) {
   for (const w of config.warnings) console.log(`[warn] ${w}`);
   let server;
   try { server = createServer(config); } catch (e) { console.error(e.message); process.exit(1); }
+  const tls = loadTls(config);
+  server = listenBoth(server, tls);
   server.listen(config.port, config.host, () => {
+    if (tls) console.log('HTTPS is on (origin-cert.pem), on the same port as plain http.');
     console.log(`League Account Manager key server v${VERSION} listening on ${config.host}:${config.port}`);
     console.log(`${config.accessCodes.length} access code(s) loaded. Put http://<this server's address>:${config.port} in the app's Settings.`);
     const signer = signingKey(config.verifyKey);
     if (signer.key) console.log(`Verify is on (key ${signer.keyId}).`);
+    const a = config.accounts;
+    console.log(`Sigil accounts: ${a.freeSlots} free slot(s), sign-in ${a.requireAccount ? 'required' : 'optional'}, Discord ${a.discordClientId && a.discordClientSecret ? 'on' : 'off'}, paid slots ${a.stripeSecretKey && a.publicUrl && a.slotPacks.length ? `on (${a.slotPacks.length} pack(s))` : 'off'}.`);
+    if (a.requireAccount && !tls) console.log('[warn] No origin-cert.pem/origin-key.pem: sign-in sessions travel over plain http. Add a Cloudflare Origin Certificate (see README) before release.');
     if (config.minRustVersion) console.log(`Only Sigil-Rust ${config.minRustVersion} or newer may use the server (minRustVersion).`);
     if (config.updatesDir && fs.existsSync(path.join(config.updatesDir, 'verify-key.pem'))) {
       console.log(`[warn] verify-key.pem is in the updates folder. Move it next to index.js (it's never served, but it doesn't belong there).`);
@@ -350,4 +493,5 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, loadConfig, codeOk, updateInfo, makeStamp, readStamp, signingKey, refusal, VERIFY_ICON };
+module.exports = {
+  isLoopback, listenBoth, loadTls, createServer, loadConfig, codeOk, updateInfo, makeStamp, readStamp, signingKey, refusal, VERIFY_ICON };

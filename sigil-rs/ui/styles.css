@@ -13,7 +13,6 @@ a { color: var(--accent); }
 
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: color-mix(in srgb, var(--bg) 85%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
 .brand { font-weight: 700; color: var(--gold); letter-spacing: .3px; white-space: nowrap; }
-.summary { color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actions { display: flex; gap: 8px; align-items: center; }
 #search { width: 180px; }
 
@@ -367,3 +366,48 @@ dialog.unsaved-dialog { width: min(380px, 90vw); }
 .unsaved-body { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
 .unsaved-body p { margin: 0; color: var(--muted); }
 .unsaved-body .dialog-actions { margin-top: 10px; }
+
+/* Sign in to Sigil */
+.auth-gate { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); }
+.auth-card { width: min(380px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px 24px 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 60px #000a; text-align: center; }
+.auth-icon { width: 56px; height: 56px; margin: 0 auto; }
+.auth-card h2 { margin: 0; color: var(--gold); }
+.auth-sub { margin: 0; color: var(--muted); font-size: 13px; }
+.discord-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #5865F2; border-color: #5865F2; color: #fff; font-weight: 600; padding: 9px 12px; }
+.discord-btn:hover { background: #4752c4; border-color: #4752c4; }
+.discord-btn svg { width: 18px; height: 18px; fill: currentColor; }
+dialog.slots-dialog { width: min(400px, 90vw); }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+
+/* Settings → Sigil account */
+.slot-meter { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+.slot-fill { height: 100%; background: var(--accent); transition: width .2s; }
+.slot-fill.full { background: var(--loss); }
+.slot-packs { display: flex; flex-wrap: wrap; gap: 8px; }
+.slot-packs:empty { display: none; }
+.slot-count { color: var(--muted); font-weight: 400; margin-left: 4px; }
+body.finish-chrome .btn.discord-btn, .btn.discord-btn { background: #5865F2; background-image: none; border-color: #5865F2; color: #fff; text-shadow: none; }
+body.finish-chrome .btn.discord-btn:hover, .btn.discord-btn:hover { background: #4752c4; border-color: #4752c4; }
+
+/* Discord picture in the top bar */
+.profile-btn { width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 2px solid var(--line); background: var(--panel2); cursor: pointer; overflow: hidden; flex: none; transition: border-color .15s, box-shadow .15s; }
+.profile-btn:hover { border-color: #5865F2; box-shadow: 0 0 10px #5865F288; }
+.profile-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Menu under the Discord picture */
+.profile-wrap { position: relative; display: flex; }
+.profile-menu { position: absolute; top: calc(100% + 10px); right: 0; width: 250px; z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 14px 40px #000c; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.pm-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.pm-head img { width: 40px; height: 40px; border-radius: 50%; flex: none; }
+.pm-names { min-width: 0; }
+.pm-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-sub { color: var(--muted); font-size: 12px; }
+.pm-slots { padding: 6px 8px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.pm-slots-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.pm-slots-row b { color: var(--text); }
+.pm-item { text-align: left; background: none; border: 0; color: var(--text); font: inherit; padding: 8px; border-radius: 8px; cursor: pointer; }
+.pm-item:hover { background: var(--panel2); }
+.pm-item.danger { color: var(--loss); }
+
+.auth-stay { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted, #9aa0aa); cursor: pointer; user-select: none; }
+.auth-stay input { width: 15px; height: 15px; accent-color: #5865f2; margin: 0; }

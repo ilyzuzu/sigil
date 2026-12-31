@@ -515,7 +515,9 @@ pub fn view(st: &AppState, id: &str) -> Res<Value> {
     let p = &a["profile"];
     let pick = |k: &str| p.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or_else(|| get_str(&a, k)).to_string();
     let server = st.overlay.status();
-    let link = if server["running"] == json!(true) { config.token.as_ref().map(|t| st.overlay.link(t)) } else { None };
+    // The server's https link when it hosts boxes (relay.rs), else this PC's own.
+    let local = if server["running"] == json!(true) { config.token.as_ref().map(|t| st.overlay.link(t)) } else { None };
+    let link = config.token.as_ref().and_then(|t| st.boxes.link(t)).or_else(|| local.clone());
     Ok(json!({
         "account": { "id": get_str(&a, "id"), "label": get_str(&a, "label"), "gameName": pick("gameName"), "tagLine": pick("tagLine"), "platform": get_str(&a, "platform") },
         "config": config.json(),
@@ -523,6 +525,8 @@ pub fn view(st: &AppState, id: &str) -> Res<Value> {
         "verifyIconId": VERIFY_ICON,
         "server": server,
         "link": link,
+        // the window's own preview stays on this PC (instant, no internet needed)
+        "preview": local,
         "state": state(st, id)?,
     }))
 }
@@ -735,6 +739,7 @@ pub fn attribute(s: &mut AccState, games: Vec<Game>) {
 /// The link to the overlay of an account, or why there isn't one.
 pub fn link(st: &AppState, id: &str) -> Res<String> {
     let c = ensure_config(st, id)?;
+    if let Some(l) = c.token.as_deref().and_then(|t| st.boxes.link(t)) { return Ok(l); }
     let server = st.overlay.status();
     if server["running"] != json!(true) {
         return Err(AppError::new(server["error"].as_str().unwrap_or("The overlay server isn’t running").to_string()));

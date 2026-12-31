@@ -234,13 +234,8 @@ function render() {
   $('#empty').classList.toggle('hidden', state.accounts.length > 0);
   ensureCutoffs();
 
-  const ranked = state.accounts.filter((a) => soloScore(a) >= 0);
-  let wins = 0, losses = 0;
-  for (const a of state.accounts) for (const q of Object.values(a.profile?.ranked ?? {})) { wins += q.wins; losses += q.losses; }
-  $('#summary').textContent = state.accounts.length
-    ? `${state.accounts.length} account${state.accounts.length === 1 ? "" : "s"} · ${ranked.length} ranked in Solo/Duo · ${wins}W ${losses}L total ranked`
-    : '';
 
+  renderSlots();
   const s = state.settings;
   const banner = $('#banner');
   if (s && !s.encryption.available) {
@@ -274,6 +269,7 @@ async function refresh(id) {
     if (i >= 0) state.accounts[i] = updated;
   } catch (e) {
     state.errors[id] = e.message;
+    if (e.status === 401) checkAuth().catch(() => {}); // the server may have ended the Sigil session
     if (e.status === 401 || e.status === 403) throw e; // stop refresh-all on bad key
   } finally { state.loading.delete(id); render(); }
 }
@@ -320,7 +316,15 @@ $('#accountForm').addEventListener('submit', async (ev) => {
     $('#accountDialog').close();
     await loadAccounts();
     if (state.settings.hasApiKey && !saved.profile) refresh(saved.id).catch((e) => toast(e.message, 5000));
-  } catch (e) { $('#accountError').textContent = e.message; }
+  } catch (e) {
+    if (e.status === 402) {
+      $('#accountDialog').close();
+      await checkAuth().catch(() => {});
+      showOutOfSlots();
+      return;
+    }
+    $('#accountError').textContent = e.message;
+  }
 });
 
 $('#deleteAccount').addEventListener('click', async () => {
@@ -359,6 +363,8 @@ function openSettings() {
     ? `Secrets are encrypted with your OS keychain${s.encryption.backend ? ` (${s.encryption.backend})` : ''}.`
     : 'OS keychain encryption is unavailable; secrets cannot be saved.';
   renderSocials();
+  renderAccountSection();
+  if (auth.status?.enabled) checkAuth().then(renderAccountSection).catch(() => {});
   $('#checkUpdatesHint').textContent = '';
   $('#appVersion').textContent = updateState?.current ? `Sigil ${updateState.current}` : 'Sigil';
   $('#settingsDialog').showModal();
@@ -670,15 +676,199 @@ $('#grid').addEventListener('drop', async (e) => {
 });
 
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
-$('#addBtn').addEventListener('click', () => openAccount(null));
-$('#emptyAdd').addEventListener('click', () => openAccount(null));
+$('#addBtn').addEventListener('click', addAccount);
+$('#emptyAdd').addEventListener('click', addAccount);
 $('#settingsBtn').addEventListener('click', openSettings);
 $('#refreshAll').addEventListener('click', refreshAll);
 $('#search').addEventListener('input', (e) => { state.filter = e.target.value; render(); });
 setInterval(render, 60_000); // keep "updated Xm ago" fresh
 
+// ================= Sigil account =================
+// Builds whose server offers Sigil accounts ask to sign in (email or Discord)
+// before the app can be used, and limit how many League accounts can be saved.
+const auth = { status: null, busy: false, awaitingPayment: false };
+
+/** { used, total } while slots apply, else null. */
+function slotInfo() {
+  const st = auth.status;
+  if (!st?.enabled || !st.signedIn || !st.profile?.slots) return null;
+  return { used: state.accounts.length, total: st.profile.slots.total };
+}
+
+function renderSlots() {
+  // Discord picture at the right of the top bar while signed in
+  const user = auth.status?.enabled && auth.status.signedIn ? auth.status.profile?.user : null;
+  $('#profileBtn').classList.toggle('hidden', !user);
+  if (user) {
+    const img = $('#profileImg');
+    const src = /^https:\/\/cdn\.discordapp\.com\//.test(user.avatar || '') ? user.avatar : 'sigil-icon.png';
+    if (img.getAttribute('src') !== src) img.src = src;
+    $('#profileBtn').title = `Signed in as ${user.name}`;
+  }
+  const info = slotInfo();
+  const btn = $('#addBtn');
+  btn.innerHTML = info ? `+ Add account <span class="slot-count">${info.used}/${info.total}</span>` : '+ Add account';
+  btn.title = info ? `${info.used} of ${info.total} account slots used` : '';
+}
+
+function addAccount() {
+  const info = slotInfo();
+  if (info && info.used >= info.total) { showOutOfSlots(info); return; }
+  openAccount(null);
+}
+
+// "Out of account slots" pop-up, with a way to get more.
+function showOutOfSlots(info = slotInfo()) {
+  const total = info?.total ?? 0;
+  const canBuy = (auth.status?.config?.packs || []).length > 0;
+  $('#slotsText').textContent = `You've used all ${total} of your account slots. `
+    + (canBuy ? 'Get more slots to add another account, or delete one you no longer need.' : 'Delete an account you no longer need to add a new one.');
+  $('#slotsGetMore').classList.toggle('hidden', !canBuy);
+  $('#slotsDialog').showModal();
+}
+// Clicking the Discord picture: a small menu with the name, slots, Get more slots and Sign out.
+function renderProfileMenu() {
+  const st = auth.status;
+  const user = st?.profile?.user;
+  if (!user) return;
+  $('#pmImg').src = $('#profileImg').getAttribute('src');
+  $('#pmName').textContent = user.name;
+  const used = state.accounts.length;
+  const total = st.profile.slots.total;
+  $('#pmSlots').textContent = `${used}/${total}`;
+  $('#pmFill').style.width = `${total ? Math.min(100, (used / total) * 100) : 100}%`;
+  $('#pmFill').classList.toggle('full', used >= total);
+  $('#pmGetMore').classList.toggle('hidden', !(st.config?.packs || []).length);
+}
+const closeProfileMenu = () => $('#profileMenu').classList.add('hidden');
+$('#profileBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const menu = $('#profileMenu');
+  if (menu.classList.contains('hidden')) { renderProfileMenu(); menu.classList.remove('hidden'); } else closeProfileMenu();
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.profile-wrap')) closeProfileMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProfileMenu(); });
+$('#pmGetMore').addEventListener('click', () => {
+  closeProfileMenu();
+  openSettings();
+  $('#accountSection').scrollIntoView({ block: 'nearest' });
+});
+$('#pmSignOut').addEventListener('click', () => { closeProfileMenu(); signOut(); });
+$('#slotsGetMore').addEventListener('click', () => {
+  $('#slotsDialog').close();
+  openSettings();
+  $('#accountSection').scrollIntoView({ block: 'nearest' });
+});
+
+async function checkAuth(refresh = false) {
+  auth.status = await unwrap(api.authStatus(refresh));
+  renderGate();
+  renderSlots();
+  return auth.status;
+}
+
+function renderGate() {
+  const st = auth.status;
+  const gate = $('#authGate');
+  const show = !!st?.enabled && !st.signedIn;
+  gate.classList.toggle('hidden', !show);
+  if (!show) return;
+  const offline = !st.config;
+  const discord = !offline && st.config.discord;
+  $('#authTitle').textContent = offline ? 'Can’t reach Sigil’s server' : 'Sign in to Sigil';
+  $('#authSub').textContent = offline
+    ? 'Sigil needs to reach its server once to sign you in. Check your internet connection.'
+    : discord
+      ? `Sign in with your Discord account to use Sigil (${st.config.freeSlots} account slots free). Your League logins stay encrypted on this PC.`
+      : 'Sign-in isn’t set up on Sigil’s server yet. Try again later.';
+  $('#authDiscord').classList.toggle('hidden', !discord);
+  $('#authDiscordPath').setAttribute('d', window.SIGIL_SOCIAL_ICONS?.discord?.d || '');
+  $('#authRetry').classList.toggle('hidden', !!discord);
+}
+
+async function afterSignIn(st) {
+  auth.status = st;
+  renderGate();
+  await loadAccounts();
+  const name = st.profile?.user?.name;
+  toast(name ? `Signed in as ${name}` : 'Signed in');
+}
+
+$('#authRetry').addEventListener('click', () => checkAuth().catch((e) => toast(e.message, 4000)));
+$('#authDiscord').addEventListener('click', async () => {
+  if (auth.busy) return;
+  auth.busy = true;
+  $('#authDiscord').disabled = true;
+  $('#authError').textContent = 'Finish signing in with Discord in your browser…';
+  try {
+    await afterSignIn(await unwrap(api.signInDiscord($('#authStay').checked)));
+    $('#authError').textContent = '';
+  } catch (e) { $('#authError').textContent = e.message; }
+  auth.busy = false;
+  $('#authDiscord').disabled = false;
+});
+
+// Settings → Sigil account: who is signed in, slots, buying more.
+function renderAccountSection() {
+  const st = auth.status;
+  const box = $('#accountSection');
+  const on = !!(st?.enabled && st.signedIn && st.profile);
+  box.classList.toggle('hidden', !on);
+  if (!on) return;
+  const p = st.profile;
+  const used = state.accounts.length;
+  const total = p.slots.total;
+  $('#accountName').innerHTML = `Signed in as <b>${esc(p.user.name)}</b> <span class="muted">(Discord)</span>`;
+  $('#slotFill').style.width = `${total ? Math.min(100, (used / total) * 100) : 100}%`;
+  $('#slotFill').classList.toggle('full', used >= total);
+  const parts = [`${p.slots.free} free`];
+  if (p.slots.paid) parts.push(`${p.slots.paid} from your subscription`);
+  if (p.slots.bonus) parts.push(`${p.slots.bonus} bonus`);
+  $('#slotText').textContent = `${used} of ${total} account slots used (${parts.join(', ')}).${used > total ? ' You can keep the accounts you have, but delete some or get more slots to add new ones.' : ''}`;
+  const packs = st.config?.packs || [];
+  $('#slotPacks').innerHTML = packs.map((x) => `<button type="button" class="btn small primary" data-pack="${esc(x.id)}">${esc(x.label)}</button>`).join('');
+  $('#manageRow').classList.toggle('hidden', !p.billing);
+  $('#manageSlots').classList.toggle('hidden', !p.billing?.manage);
+  if (!auth.awaitingPayment) $('#billingHint').textContent = packs.length ? 'Extra slots are a monthly subscription. Cancel any time under Manage subscription.' : '';
+}
+
+$('#slotPacks').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-pack]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await unwrap(api.buySlots(b.dataset.pack));
+    auth.awaitingPayment = true;
+    $('#billingHint').textContent = 'Finish paying in your browser. Your new slots show up here when you come back.';
+  } catch (err) { $('#billingHint').textContent = err.message; }
+  b.disabled = false;
+});
+$('#manageSlots').addEventListener('click', async () => {
+  try { await unwrap(api.manageSlots()); auth.awaitingPayment = true; } catch (e) { $('#billingHint').textContent = e.message; }
+});
+$('#refreshSlots').addEventListener('click', async () => {
+  try { await checkAuth(true); renderAccountSection(); toast('Slots updated'); } catch (e) { $('#billingHint').textContent = e.message; }
+});
+async function signOut() {
+  if (!confirm('Sign out of Sigil? Your saved accounts stay on this PC.')) return;
+  try {
+    auth.status = await unwrap(api.signOut());
+    if ($('#settingsDialog').open) $('#settingsDialog').close();
+    renderGate();
+    renderSlots();
+  } catch (e) { toast(e.message, 4000); }
+}
+$('#signOut').addEventListener('click', signOut);
+// Back from Stripe: look again (asks Stripe, not the cached number).
+window.addEventListener('focus', () => {
+  if (!auth.awaitingPayment) return;
+  auth.awaitingPayment = false;
+  checkAuth(true).then(() => { renderAccountSection(); }).catch(() => {});
+});
+
 (async () => {
   [state.meta, state.settings] = await Promise.all([unwrap(api.meta()), unwrap(api.getSettings())]);
+  await checkAuth().catch(() => {});
   await loadAccounts();
   if (state.meta.emblems && !state.meta.emblems.installed) {
     // the app fetches the official pack in the background on first run
